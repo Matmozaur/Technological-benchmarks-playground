@@ -1,0 +1,101 @@
+# core_language
+
+Cross-language performance comparison of **C, C++, Rust, Mojo, Go, Java and
+Python** on a set of core compute tasks. Every language implements the exact
+same algorithms behind an identical command-line interface, and
+[`hyperfine`](https://github.com/sharkdp/hyperfine) — the de-facto standard CLI
+benchmarking tool — measures wall-clock time with warmups and repeated runs.
+
+## Tasks
+
+| Task              | Description                                                        | Size param |
+| ----------------- | ----------------------------------------------------------------- | ---------- |
+| `loop`            | Tight LCG accumulation loop (`acc = acc*MUL + i`)                  | iterations |
+| `matmul`          | Naive `N x N` dense double-precision matrix multiplication        | `N`        |
+| `concurrency` small | Spawn ~10 threads, each running a compute loop, then join       | threads    |
+| `concurrency` large | Spawn ~1000 threads, each running a compute loop, then join     | threads    |
+| `string`          | Build a large string by appending, then checksum/scan every char  | operations |
+
+All programs print a checksum to stdout so the compiler can't optimise the work
+away, and to let you sanity-check that implementations agree (they do — all seven
+produce identical checksums).
+
+### Common CLI
+
+```
+<program> <task> <n> [m]
+```
+
+- `loop <iters>`
+- `matmul <N>`
+- `concurrency <threads> <work-per-thread>`
+- `string <operations>`
+
+## Configuration
+
+All tunables live in [config.toml](config.toml): task sizes (loop iterations,
+matrix dimension, thread counts, string length), hyperfine `runs`/`warmup`, a
+per-command `max_time_seconds` limit (a command is killed if it exceeds it), and
+per-language on/off toggles. The file is mounted into the container, so edits
+take effect on the next run without rebuilding.
+
+## Run with Docker (recommended)
+
+Build the image once, then run whichever benchmark you want — you don't have to
+run everything at once:
+
+```bash
+cd core_language
+make build            # build the image (all toolchains + hyperfine + Mojo)
+
+make loop             # run only the loop benchmark (all languages)
+make matmul
+make concurrency      # runs both the small and large thread variants
+make string
+make bench            # run every task
+
+make loop LANGS="c rust go"   # restrict to specific languages
+make list             # show selectable tasks / detected languages
+```
+
+Under the hood these call `docker compose run --rm benchmarks --task <name>`.
+You can also invoke the runner directly:
+
+```bash
+docker compose run --rm benchmarks --task loop matmul --lang c rust go
+```
+
+Results are written to `./results/`:
+
+- `summary.json` — aggregated means/min/max per task and language
+- `<task>.json` — raw hyperfine export for each task
+- `<task>.png` — log-scale bar chart per task (lower is better)
+
+## Run locally (without Docker)
+
+Requires the toolchains on your `PATH`: `gcc`, `g++`, `cargo`, `go`,
+`javac`/`java`, `python3`, `hyperfine`, and `mojo` (`pip install mojo`).
+
+```bash
+cd core_language
+make local-build                      # compile all artifacts into ./bin
+make local-run                        # run all tasks
+make local-run TASK=loop LANGS="c rust"   # narrow tasks/languages
+```
+
+## Notes
+
+- **Fairness:** AOT languages (C/C++/Rust/Go) are compiled with `-O3`/release
+  profiles. Java pays JVM startup + JIT warmup each process invocation; Python
+  runs on CPython. These are inherent runtime characteristics, not harness bias.
+- **Concurrency model differs by design:** Go uses goroutines (M:N), C/C++/Rust/
+  Java use OS threads, and CPython threads are serialised by the GIL for
+  CPU-bound work — the small vs large thread comparison is meant to surface
+  exactly these differences.
+- **Mojo** is installed from PyPI (`pip install mojo`, Mojo 1.0) into an isolated
+  venv and compiled with `mojo build`. Its 1.0 stdlib does not expose a portable
+  threading/`parallelize` primitive, so the concurrency task runs sequentially in
+  Mojo (same checksum, single-threaded timing) — see the note in
+  [mojo/bench.mojo](mojo/bench.mojo). If the Mojo toolchain is unavailable the
+  runner skips it automatically; any subset of present languages is benchmarked.
+- Because runtimes span several orders of magnitude, charts use a log scale.

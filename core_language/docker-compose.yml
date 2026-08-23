@@ -1,0 +1,12 @@
+services:
+  benchmarks:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      CONFIG_PATH: /host/config.toml
+    volumes:
+      - ./results:/app/results
+      # Directory mount (not a single-file mount) so live config edits are picked
+      # up, while avoiding the Docker Desktop WSL single-file bind-mount bug.
+      - ./:/host:ro

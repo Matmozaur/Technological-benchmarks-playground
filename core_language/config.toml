@@ -1,0 +1,36 @@
+# Benchmark configuration. Edit values here and re-run — no rebuild needed when
+# running via `docker compose run` (this file is mounted into the container) or
+# locally via `make`.
+
+[hyperfine]
+runs = 3                 # measured runs per command
+warmup = 1               # warmup runs (not measured)
+max_time_seconds = 60    # kill a single invocation after this many seconds (0 = no limit)
+
+[tasks.loop]
+enabled = true
+iterations = 50000000
+
+[tasks.matmul]
+enabled = true
+dimension = 256
+
+[tasks.concurrency]
+enabled = true
+work_per_thread = 50000
+small_threads = 10
+large_threads = 1000
+
+[tasks.string]
+enabled = true
+length = 2000000
+
+# Toggle individual languages on/off. Missing toolchains are skipped automatically.
+[languages]
+c = true
+cpp = true
+rust = true
+go = true
+java = true
+python = true
+mojo = true
