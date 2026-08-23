@@ -9,6 +9,9 @@
 #   make bench                # all tasks
 #   make loop LANGS="c rust go"# restrict languages
 #   make list                 # show selectable tasks/languages
+#   make loop GPU=1           # also grant the container GPU access
+#
+# Container resource limits (CPU/threads, RAM, GPU count) live in .env.
 #
 # Local (no Docker) — requires host toolchains (gcc, g++, cargo, go, javac, mojo,
 # python3, hyperfine); mirror the same task selection with TASK/LANGS:
@@ -17,11 +20,13 @@
 #
 # Sizes, run counts and the per-command time limit live in config.toml.
 
-COMPOSE := docker compose
+COMPOSE_FILES := -f docker-compose.yml $(if $(GPU),-f docker-compose.gpu.yml,)
+COMPOSE := docker compose $(COMPOSE_FILES)
 LANGFLAG := $(if $(LANGS),--lang $(LANGS),)
 BIN := bin
 
 .PHONY: build bench loop matmul concurrency string list shell clean \
+        loop_opt matmul_opt \
         local-build local-run c cpp rust go java mojo
 
 ## ----- Docker targets -----
@@ -31,7 +36,7 @@ build:
 bench:
 	$(COMPOSE) run --rm benchmarks $(LANGFLAG)
 
-loop matmul concurrency string:
+loop matmul concurrency string loop_opt matmul_opt:
 	$(COMPOSE) run --rm benchmarks --task $@ $(LANGFLAG)
 
 list:

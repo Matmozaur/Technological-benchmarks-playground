@@ -11,9 +11,21 @@ max_time_seconds = 60    # kill a single invocation after this many seconds (0 =
 enabled = true
 iterations = 50000000
 
+# Optimized loop: 4-way ILP unroll, split across `threads` OS threads.
+[tasks.loop_opt]
+enabled = true
+iterations = 500000000
+threads = 4              # 0 = auto (all available CPUs)
+
 [tasks.matmul]
 enabled = true
 dimension = 256
+
+# Optimized matmul: cache-blocked (tiled) ikj, rows split across `threads`.
+[tasks.matmul_opt]
+enabled = true
+dimension = 512
+threads = 4              # 0 = auto (all available CPUs)
 
 [tasks.concurrency]
 enabled = true
@@ -23,7 +35,7 @@ large_threads = 1000
 
 [tasks.string]
 enabled = true
-length = 2000000
+length = 10000000
 
 # Toggle individual languages on/off. Missing toolchains are skipped automatically.
 [languages]
@@ -32,5 +44,5 @@ cpp = true
 rust = true
 go = true
 java = true
-python = true
+python = false
 mojo = true

@@ -45,7 +45,9 @@ DEFAULTS = {
     "hyperfine": {"runs": 3, "warmup": 1, "max_time_seconds": 60},
     "tasks": {
         "loop": {"enabled": True, "iterations": 50_000_000},
+        "loop_opt": {"enabled": True, "iterations": 50_000_000, "threads": 0},
         "matmul": {"enabled": True, "dimension": 256},
+        "matmul_opt": {"enabled": True, "dimension": 256, "threads": 0},
         "concurrency": {
             "enabled": True,
             "work_per_thread": 50_000,
@@ -83,8 +85,16 @@ def build_tasks(cfg):
     tasks = []
     if t["loop"].get("enabled", True):
         tasks.append(("loop", "loop", "loop", t["loop"]["iterations"], None))
+    if t.get("loop_opt", {}).get("enabled", True):
+        lo = t["loop_opt"]
+        tasks.append(("loop_opt", "loop_opt", "loop_opt", lo["iterations"],
+                      lo.get("threads", 0) or (os.cpu_count() or 1)))
     if t["matmul"].get("enabled", True):
         tasks.append(("matmul", "matmul", "matmul", t["matmul"]["dimension"], None))
+    if t.get("matmul_opt", {}).get("enabled", True):
+        mo = t["matmul_opt"]
+        tasks.append(("matmul_opt", "matmul_opt", "matmul_opt", mo["dimension"],
+                      mo.get("threads", 0) or (os.cpu_count() or 1)))
     if t["concurrency"].get("enabled", True):
         c = t["concurrency"]
         tasks.append(("concurrency_small", "concurrency", "concurrency",

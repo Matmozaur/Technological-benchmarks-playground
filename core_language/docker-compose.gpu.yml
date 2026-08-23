@@ -1,0 +1,21 @@
+# GPU override. Grants the benchmark container access to NVIDIA GPUs.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml run --rm benchmarks ...
+# or via the Makefile:
+#   make loop GPU=1
+#
+# Requires the NVIDIA Container Toolkit on the host. GPU_COUNT (in .env) selects
+# how many GPUs to expose (a number, or "all").
+#
+# Note: the current benchmark tasks are CPU-only; this plumbing is here for
+# future GPU workloads (e.g. Mojo GPU kernels).
+services:
+  benchmarks:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: ${GPU_COUNT:-all}
+              capabilities: [gpu]
