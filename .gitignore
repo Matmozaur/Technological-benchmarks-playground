@@ -363,3 +363,13 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+## ---- Benchmark outputs & Claude Code local state ----
+# Benchmark results are produced by the runners and never committed.
+/results/
+agentic_dev/runs/
+# Personal Claude Code settings (shared settings live in .claude/settings.json).
+.claude/settings.local.json
+__pycache__/
+*.pyc
+# Spec assets (sample logs, fixtures) are inputs, not build output.
+!agentic_dev/specs/**/assets/**

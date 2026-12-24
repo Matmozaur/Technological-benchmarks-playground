@@ -1,0 +1,17 @@
+# {{TITLE}} benchmark configuration. Edit and re-run — no rebuild needed (this
+# file is mounted into the container and read by bench/run_benchmarks.py).
+
+[hyperfine]
+runs = 5                 # measured runs per command
+warmup = 1               # warmup runs (not measured)
+max_time_seconds = 60    # kill a single invocation after this many seconds (0 = no limit)
+
+# One section per task. `enabled` toggles it; the other keys are its sizes and are
+# passed to every subject in the order build_tasks() defines.
+[tasks.sum]
+enabled = true
+n = 5000000
+
+# Toggle individual subjects (technologies) on/off. Missing artifacts are skipped.
+[subjects]
+python = true

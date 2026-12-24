@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "bench-results": {
+      "command": "python3",
+      "args": ["${CLAUDE_PROJECT_DIR:-.}/tools/bench_mcp/server.py"]
+    }
+  }
+}

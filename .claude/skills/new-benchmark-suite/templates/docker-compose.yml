@@ -1,0 +1,19 @@
+services:
+  benchmarks:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      CONFIG_PATH: /host/config.toml
+    # cpuset: "${CPUSET:-0-3}"   # uncomment to pin to specific cores/threads
+    deploy:
+      resources:
+        limits:
+          cpus: "${CPUS:-4}"
+          memory: ${MEMORY:-4g}
+        reservations:
+          memory: ${MEMRESERVATION:-512m}
+    volumes:
+      - ./results:/app/results
+      # Directory mount (not a single-file mount) so live config edits are picked up.
+      - ./:/host:ro
