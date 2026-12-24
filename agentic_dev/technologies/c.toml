@@ -1,0 +1,9 @@
+id = "c"
+label = "C17 (GCC/Clang, CMake)"
+hints = """
+Implement it in C (C17). GCC 13 (gcc), Clang 18 (clang), CMake, Make, Ninja and
+pkg-config are on PATH. Third-party libraries are allowed (Ubuntu packages via
+sudo apt-get, or fetched/vendored sources).
+"""
+setup = ""
+check = "gcc --version && clang --version && cmake --version"

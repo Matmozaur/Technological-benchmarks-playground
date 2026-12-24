@@ -1,0 +1,9 @@
+id = "python"
+label = "Python 3.12"
+hints = """
+Implement it in Python. Python 3.12 is on PATH as python3 (also python); pip, venv
+and uv are available. The system interpreter is externally managed (PEP 668), so
+packages go into a virtual environment. Third-party packages from PyPI are allowed.
+"""
+setup = ""
+check = "python3 --version && uv --version"

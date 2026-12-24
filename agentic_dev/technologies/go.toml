@@ -1,0 +1,7 @@
+id = "go"
+label = "Go 1.27"
+hints = """
+Implement it in Go. Go 1.27 is on PATH as go. Third-party modules are allowed.
+"""
+setup = ""
+check = "go version"

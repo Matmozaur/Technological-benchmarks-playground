@@ -1,0 +1,21 @@
+id = "csharp"
+label = "C# (.NET 10)"
+hints = """
+Implement it in C#. The .NET 10 SDK (dotnet) is on PATH. Third-party packages from
+NuGet are allowed.
+"""
+# Runs as root at job start (build and QA); idempotent. .NET 10 is the current LTS
+# (.NET 8 reached end of support in November 2026).
+setup = '''
+set -eu
+DOTNET_CHANNEL=10.0
+if [ ! -x /usr/local/dotnet/dotnet ]; then
+  curl -fsSL --retry 3 -o /tmp/dotnet-install.sh https://dot.net/v1/dotnet-install.sh
+  bash /tmp/dotnet-install.sh --channel "$DOTNET_CHANNEL" --install-dir /usr/local/dotnet --no-path
+  rm -f /tmp/dotnet-install.sh
+  # writable by the agent user (like RUSTUP_HOME): workload checks/installs need no sudo
+  chmod -R a+w /usr/local/dotnet
+fi
+ln -sf /usr/local/dotnet/dotnet /usr/local/bin/dotnet
+'''
+check = "dotnet --version"

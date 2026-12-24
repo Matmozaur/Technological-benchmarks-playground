@@ -1,0 +1,16 @@
+{
+  "description": "Blocks a builder from finishing (at most 3 times) while the agentic_bench delivery contract is unmet. Active only when AGENTIC_BENCH_ENFORCE_DELIVERY=1 and AGENTIC_BENCH_PHASE=build.",
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/check_delivery.py\"",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}

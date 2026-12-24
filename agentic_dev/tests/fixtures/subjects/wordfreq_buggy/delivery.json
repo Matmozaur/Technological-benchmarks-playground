@@ -1,0 +1,14 @@
+{
+  "schema_version": "1.0",
+  "technology": "python-buggy",
+  "kind": "cli",
+  "setup": null,
+  "build": "scripts/build.sh",
+  "test": "scripts/test.sh",
+  "run": "scripts/run.sh",
+  "http": null,
+  "requirements": {"FR-1": "done", "FR-2": "done", "FR-3": "done", "FR-4": "done", "FR-5": "done",
+                   "FR-6": "done", "IR-1": "done", "NFR-1": "done", "NFR-2": "done"},
+  "known_limitations": [],
+  "extensions_used": []
+}

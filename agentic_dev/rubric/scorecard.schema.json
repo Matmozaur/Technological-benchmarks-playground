@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentic-bench.local/rubric/scorecard.schema.json",
+  "title": "agentic_dev QA scorecard",
+  "description": "Written by the QA lead for one technology (qa/<tech>/scorecard.json). See docs/ARCHITECTURE.md §8 and rubric/RUBRIC.md. Checks that JSON Schema cannot express, and that agentic_bench/scorecard.py enforces: every requirement id of SPEC.md appears exactly once in `requirements`; `technology` equals the technology id under evaluation; `score` has at most one decimal place.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "technology",
+    "summary",
+    "requirements",
+    "tests_performed",
+    "issues",
+    "extensibility_probe",
+    "scores",
+    "strengths",
+    "weaknesses"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "technology": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Technology id under evaluation (e.g. \"go\")."
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "2-5 sentence verdict."
+    },
+    "requirements": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Exactly one entry per SPEC.md requirement id.",
+      "items": {
+        "type": "object",
+        "required": ["id", "status", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Z]{2,4}-\\d+(\\.\\d+)?$"},
+          "status": {"enum": ["pass", "partial", "fail", "not_implemented", "untestable"]},
+          "evidence": {
+            "type": "string",
+            "description": "Harness test ids (harness:<id>), manual checks, evidence/ paths, code locations."
+          }
+        }
+      }
+    },
+    "tests_performed": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "kind", "result", "details"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "kind": {
+            "enum": [
+              "functional", "edge_case", "invalid_input", "robustness", "stress", "performance",
+              "concurrency", "security", "fuzz", "extensibility_probe", "review"
+            ]
+          },
+          "result": {"enum": ["pass", "fail", "warn", "info"]},
+          "details": {"type": "string"}
+        }
+      }
+    },
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["severity", "category", "title", "details", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "severity": {"enum": ["critical", "major", "minor", "info"]},
+          "category": {"$ref": "#/$defs/qa_category_id"},
+          "title": {"type": "string", "minLength": 1},
+          "details": {"type": "string", "description": "What happens, expected vs actual, reproduction steps."},
+          "evidence": {"type": "string", "description": "evidence/ path, harness:<test_id> or file:line."}
+        }
+      }
+    },
+    "harness_disputes": {
+      "type": "array",
+      "description": "Shared-harness tests the QA lead shows to be wrong. Always include it ([] when none).",
+      "items": {
+        "type": "object",
+        "required": ["test_id", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "test_id": {"type": "string", "minLength": 1},
+          "reason": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "extensibility_probe": {
+      "type": "object",
+      "required": ["attempted", "succeeded", "summary", "difficulty"],
+      "additionalProperties": false,
+      "properties": {
+        "attempted": {"type": "boolean"},
+        "succeeded": {"type": "boolean"},
+        "summary": {"type": "string"},
+        "difficulty": {"enum": ["trivial", "easy", "moderate", "hard", "failed", "not_attempted"]}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"attempted": {"const": false}}, "required": ["attempted"]},
+          "then": {"properties": {"succeeded": {"const": false}, "difficulty": {"const": "not_attempted"}}}
+        },
+        {
+          "if": {"properties": {"attempted": {"const": true}}, "required": ["attempted"]},
+          "then": {"properties": {"difficulty": {"not": {"const": "not_attempted"}}}}
+        },
+        {
+          "if": {"properties": {"succeeded": {"const": true}}, "required": ["succeeded"]},
+          "then": {"properties": {"difficulty": {"not": {"const": "failed"}}}}
+        }
+      ]
+    },
+    "scores": {
+      "type": "object",
+      "description": "Exactly the categories whose source is qa or blend in rubric.toml. token_cost and agent_efficiency are computed by the orchestrator and must not appear.",
+      "required": [
+        "requirements_completeness",
+        "functional_correctness",
+        "robustness",
+        "performance",
+        "resource_efficiency",
+        "code_quality",
+        "architecture",
+        "extensibility",
+        "test_quality",
+        "security",
+        "operability"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "requirements_completeness": {"$ref": "#/$defs/score"},
+        "functional_correctness": {"$ref": "#/$defs/score"},
+        "robustness": {"$ref": "#/$defs/score"},
+        "performance": {"$ref": "#/$defs/score"},
+        "resource_efficiency": {"$ref": "#/$defs/score"},
+        "code_quality": {"$ref": "#/$defs/score"},
+        "architecture": {"$ref": "#/$defs/score"},
+        "extensibility": {"$ref": "#/$defs/score"},
+        "test_quality": {"$ref": "#/$defs/score"},
+        "security": {"$ref": "#/$defs/score"},
+        "operability": {"$ref": "#/$defs/score"}
+      }
+    },
+    "strengths": {"type": "array", "items": {"type": "string"}},
+    "weaknesses": {"type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {
+    "qa_category_id": {
+      "enum": [
+        "requirements_completeness",
+        "functional_correctness",
+        "robustness",
+        "performance",
+        "resource_efficiency",
+        "code_quality",
+        "architecture",
+        "extensibility",
+        "test_quality",
+        "security",
+        "operability"
+      ]
+    },
+    "score": {
+      "type": "object",
+      "required": ["score", "confidence", "justification", "evidence"],
+      "additionalProperties": false,
+      "properties": {
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10,
+          "description": "0-10, at most one decimal place (e.g. 7 or 7.5), chosen with the RUBRIC.md anchors."
+        },
+        "confidence": {"enum": ["low", "medium", "high"]},
+        "justification": {"type": "string", "minLength": 1, "pattern": "\\S"},
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1},
+          "description": "evidence/ paths, harness:<test_id>, file:line references, issue titles."
+        }
+      }
+    }
+  }
+}

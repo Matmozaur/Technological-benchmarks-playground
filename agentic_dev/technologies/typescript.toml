@@ -1,0 +1,8 @@
+id = "typescript"
+label = "TypeScript (Node.js 22)"
+hints = """
+Implement it in TypeScript. Node.js 22 LTS and npm are on PATH; typescript (tsc)
+and tsx are installed globally. Third-party packages from the npm registry are allowed.
+"""
+setup = ""
+check = "node --version && npm --version && tsc --version && tsx --version"

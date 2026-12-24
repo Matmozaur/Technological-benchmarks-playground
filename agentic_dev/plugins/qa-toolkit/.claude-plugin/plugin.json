@@ -1,0 +1,22 @@
+{
+  "name": "qa-toolkit",
+  "version": "1.0.0",
+  "description": "Technology-neutral toolkit loaded into every agentic_bench QA session: shared black-box harness authoring (with harness_lib), adversarial and stress testing scripts, code review helpers, the extensibility-probe protocol, scorecard writing and validation, plus four QA subagents.",
+  "author": {
+    "name": "Matmozaur"
+  },
+  "license": "MIT",
+  "keywords": [
+    "benchmark",
+    "agentic-development",
+    "qa",
+    "black-box-testing",
+    "fuzzing",
+    "load-testing",
+    "code-review",
+    "scorecard"
+  ],
+  "network": {
+    "hosts": []
+  }
+}

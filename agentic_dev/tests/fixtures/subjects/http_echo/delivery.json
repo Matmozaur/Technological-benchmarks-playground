@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "technology": "python",
+  "kind": "http",
+  "setup": null,
+  "build": "scripts/build.sh",
+  "test": "scripts/test.sh",
+  "run": "scripts/run.sh",
+  "http": {"port_env": "PORT", "default_port": 8080, "healthcheck_path": "/health"},
+  "requirements": {},
+  "known_limitations": [],
+  "extensions_used": []
+}

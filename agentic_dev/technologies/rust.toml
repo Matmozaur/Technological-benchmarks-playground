@@ -1,0 +1,8 @@
+id = "rust"
+label = "Rust (stable)"
+hints = """
+Implement it in Rust. The stable toolchain (rustc, cargo, clippy, rustfmt) is on
+PATH via rustup. Third-party crates from crates.io are allowed.
+"""
+setup = ""
+check = "rustc --version && cargo --version && cargo clippy --version && rustfmt --version"

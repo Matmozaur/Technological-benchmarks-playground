@@ -1,0 +1,1 @@
+{"lines": 200, "malformed": 8, "requests": 192, "filtered_out": 0, "unique_ips": 18, "unique_paths": 12, "total_bytes": 5293515, "first": "2026-03-14T08:01:14Z", "last": "2026-03-14T11:58:05Z", "status": {"1xx": 2, "2xx": 130, "3xx": 14, "4xx": 30, "5xx": 16}, "duration_ms": {"p50": 171, "p90": 389, "p99": 2495, "max": 2739}}

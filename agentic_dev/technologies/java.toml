@@ -1,0 +1,8 @@
+id = "java"
+label = "Java 21"
+hints = """
+Implement it in Java. OpenJDK 21 (java, javac) is on PATH; Maven (mvn) and Gradle
+(gradle) are available. Third-party libraries from Maven Central are allowed.
+"""
+setup = ""
+check = "java -version && javac -version && mvn --version && gradle --version"

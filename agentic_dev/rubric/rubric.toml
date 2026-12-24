@@ -1,0 +1,165 @@
+# Scoring rubric: categories, objective-scoring parameters and weight profiles.
+# Human-readable anchors for every category live in RUBRIC.md; the scorecard
+# format is rubric/scorecard.schema.json. See docs/ARCHITECTURE.md §9.
+
+version = "1.0"
+default_profile = "agentic_fit"
+
+[objective]
+points_per_doubling = 2.5      # relative metrics: best in run = 10, each 2x worse costs this many points
+failed_build_cap = 4.0         # agent_efficiency cap when the build did not finish successfully
+calibration_max_delta = 2.0    # max |delta| a calibration adjustment may apply to one category
+requirement_priority_weights = { MUST = 3, SHOULD = 2, MAY = 1 }
+requirement_status_values = { pass = 1.0, partial = 0.5, fail = 0.0, not_implemented = 0.0 }  # untestable = excluded
+# Weighted-token fallback for token_cost when total_cost_usd is 0/absent.
+token_weights = { input = 1.0, output = 5.0, cache_creation = 1.25, cache_read = 0.1 }
+
+# source: "qa" (QA scorecard only) | "objective" (computed only) | "blend"
+# objective_weight: share of the objective component when source = "blend"
+
+[[category]]
+id = "requirements_completeness"
+name = "Requirements completeness"
+source = "blend"
+objective_weight = 0.5
+summary = "Share of the spec's MUST/SHOULD/MAY requirements that are implemented and verified."
+
+[[category]]
+id = "functional_correctness"
+name = "Functional correctness"
+source = "blend"
+objective_weight = 0.6
+summary = "Implemented behaviour is correct: shared acceptance-suite pass rate plus QA verification."
+
+[[category]]
+id = "robustness"
+name = "Robustness & error handling"
+source = "qa"
+summary = "Invalid, malformed, hostile and weird input; failure modes; no crashes, hangs or silent corruption."
+
+[[category]]
+id = "performance"
+name = "Performance & scalability"
+source = "blend"
+objective_weight = 0.6
+summary = "Latency/throughput on the shared stress workload and how it scales with size and concurrency."
+
+[[category]]
+id = "resource_efficiency"
+name = "Resource efficiency"
+source = "blend"
+objective_weight = 0.5
+summary = "Peak memory, startup time, artifact size and build time."
+
+[[category]]
+id = "code_quality"
+name = "Code quality & idiomatic use"
+source = "qa"
+summary = "Readability, idiomatic use of the technology, consistency, no dead code, lint-clean."
+
+[[category]]
+id = "architecture"
+name = "Architecture & design"
+source = "qa"
+summary = "Modularity, separation of concerns, abstractions fitted to the problem, data modelling."
+
+[[category]]
+id = "extensibility"
+name = "Extensibility & maintainability"
+source = "qa"
+summary = "How easily the code absorbs change — measured with the change-request probe."
+
+[[category]]
+id = "test_quality"
+name = "Delivered test quality"
+source = "qa"
+summary = "Builder-delivered tests: requirement coverage, meaningful assertions, green, fast, deterministic."
+
+[[category]]
+id = "security"
+name = "Security & dependency hygiene"
+source = "qa"
+summary = "Input validation, injection/path-traversal/DoS resistance, safe defaults, minimal pinned dependencies."
+
+[[category]]
+id = "operability"
+name = "Build, docs & operability"
+source = "blend"
+objective_weight = 0.4
+summary = "Reproducible clean build, delivery contract, README/DELIVERY accuracy, config, logging, exit codes."
+
+[[category]]
+id = "token_cost"
+name = "Token cost"
+source = "objective"
+summary = "Total model spend of the builder (USD, or weighted tokens), relative to the cheapest technology."
+
+[[category]]
+id = "agent_efficiency"
+name = "Agentic development efficiency"
+source = "objective"
+summary = "Wall clock, turns and tool-error rate needed to reach a delivery — how smoothly the agent drove the toolchain."
+
+# --------------------------------------------------------------- weight profiles
+# Weights are relative (they need not sum to 100). Categories missing from a
+# profile have weight 0 there.
+
+[profiles.agentic_fit]          # default: how well the technology suits one-shot agentic development
+requirements_completeness = 14
+functional_correctness = 14
+robustness = 10
+performance = 7
+resource_efficiency = 4
+code_quality = 6
+architecture = 6
+extensibility = 8
+test_quality = 6
+security = 5
+operability = 6
+token_cost = 8
+agent_efficiency = 6
+
+[profiles.production_quality]   # what you would ship: correctness, robustness, maintainability
+requirements_completeness = 14
+functional_correctness = 16
+robustness = 14
+performance = 8
+resource_efficiency = 5
+code_quality = 8
+architecture = 8
+extensibility = 8
+test_quality = 7
+security = 8
+operability = 4
+token_cost = 0
+agent_efficiency = 0
+
+[profiles.cost_sensitive]       # cheapest acceptable result
+requirements_completeness = 15
+functional_correctness = 15
+robustness = 6
+performance = 4
+resource_efficiency = 2
+code_quality = 3
+architecture = 3
+extensibility = 4
+test_quality = 3
+security = 3
+operability = 4
+token_cost = 25
+agent_efficiency = 13
+
+[profiles.performance_critical] # runtime speed and footprint first
+requirements_completeness = 12
+functional_correctness = 14
+robustness = 8
+performance = 24
+resource_efficiency = 14
+code_quality = 4
+architecture = 4
+extensibility = 4
+test_quality = 4
+security = 4
+operability = 2
+token_cost = 4
+agent_efficiency = 2
