@@ -17,49 +17,33 @@ PROMPTS_DIR = AGENTIC_DEV / "prompts"
 RUBRIC_DIR = AGENTIC_DEV / "rubric"
 SPECS_DIR = AGENTIC_DEV / "specs"
 TECHNOLOGIES_DIR = AGENTIC_DEV / "technologies"
-PLUGINS_DIR = AGENTIC_DEV / "plugins"
-BUILDER_TOOLKIT = PLUGINS_DIR / "builder-toolkit"
-QA_TOOLKIT = PLUGINS_DIR / "qa-toolkit"
-HARNESS_LIB = QA_TOOLKIT / "harness_lib"
+HARNESS_LIB = AGENTIC_DEV / "harness_lib"
+DELIVERY_RULES = PACKAGE_DIR / "delivery_rules.py"
+REPO_ROOT = AGENTIC_DEV.parent
 
-# Container-side paths (docker sandbox mode).
+# Container-side paths (docker sandbox mode of the harness runner).
 CONTAINER_WORKDIR = "/work"
-CONTAINER_PLUGINS_DIR = "/opt/agentic-bench/plugins"
+CONTAINER_PLUGINS_DIR = "/opt/agentic-bench/plugins"   # unused; nothing is mounted there
 
 DEFAULTS: dict[str, Any] = {
-    "paths": {
-        "runs_dir": "runs",
-        "local_workdir_root": "~/.cache/agentic-bench/work",
+    "paths": {"runs_dir": "runs", "work_dir": "work"},
+    "build": {
+        "model": "opus",          # builder subagent model (sonnet | opus | haiku | fable)
+        "max_parallel": 5,        # builder subagents started at once
     },
-    "claude": {"bin": "claude", "extra_args": []},
-    "sandbox": {
-        "mode": "docker",
+    "qa": {
+        "model": "sonnet",        # QA subagent model, normally different from the builder's
+        "max_parallel": 3,
+        "run_calibration": True,
+        "repair_attempts": 2,
+    },
+    "sandbox": {                  # where the deterministic harness runs builds (phase B0)
+        "mode": "auto",           # auto | docker | local  (auto: docker if usable, else local)
         "image": "agentic-bench:latest",
         "network": "bridge",
         "cpus": 4,
         "memory": "8g",
-        "pass_env": ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"],
-        "local_allow_bypass": False,
-        "local_setting_sources": "project,local",
-    },
-    "build": {
-        "model": "opus",
-        "effort": "",
-        "max_parallel": 3,
-        "self_tooling_phase": True,
-        "enforce_delivery_hook": True,
-        "prepare": {"max_turns": 40, "max_budget_usd": 3.0, "timeout_minutes": 20},
-        "build": {"max_turns": 300, "max_budget_usd": 25.0, "timeout_minutes": 150},
-    },
-    "qa": {
-        "model": "sonnet",
-        "effort": "",
-        "max_parallel": 3,
-        "run_calibration": True,
-        "repair_attempts": 2,
-        "plan": {"max_turns": 100, "max_budget_usd": 8.0, "timeout_minutes": 45},
-        "evaluate": {"max_turns": 250, "max_budget_usd": 15.0, "timeout_minutes": 120},
-        "calibrate": {"max_turns": 40, "max_budget_usd": 4.0, "timeout_minutes": 20},
+        "pass_env": [],
     },
     "harness": {
         "setup_timeout_minutes": 20,

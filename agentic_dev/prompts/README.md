@@ -1,56 +1,49 @@
 # prompts/
 
-These templates drive every Claude Code session in the benchmark. The
-orchestrator (`agentic_bench/build.py`, `agentic_bench/qa.py`) renders them
-with `util.render()`, which replaces each placeholder: an upper-case name
-wrapped in double curly braces. **A rendered template must contain no
-leftover placeholders. Each template may use only the placeholders listed for
-it below.** The unit tests render every template and check both rules.
+These templates are the briefs of every benchmark subagent. The workflow helper
+(`agentic_bench/workflow.py`) renders them with `util.render()`, writes the
+result to `BRIEF.md` in the agent's work directory, and the orchestrating
+Claude Code session hands the agent a fixed message pointing at it (see
+`workflow.agent_prompt()`). Each placeholder is an upper-case name in double
+curly braces. **A rendered brief must contain no leftover placeholders**; the
+tests render every template.
 
 ## Files
 
-| File | Used as | Session cwd | Phase |
-| ---- | ------- | ----------- | ----- |
-| `builder/CLAUDE.md.tmpl` | `CLAUDE.md` in the build workspace, loaded on every turn of both builder phases | `builds/<tech>/workspace/` | build 1 + 2 |
-| `builder/prepare.md` | `claude -p` prompt | same | build phase 1, plan and self-tooling (`build.self_tooling_phase`) |
-| `builder/build.md` | `claude -p` prompt; resumes the prepare session, and also works standalone | same | build phase 2, implement and deliver |
-| `qa/plan_CLAUDE.md.tmpl` | `CLAUDE.md` of the harness-authoring session | `qa/plan/` | QA A |
-| `qa/plan.md` | `claude -p` prompt | same | QA A, shared black-box harness, TEST_PLAN, CHANGE_REQUEST |
-| `qa/evaluate_CLAUDE.md.tmpl` | `CLAUDE.md` of the per-technology QA session (also loaded during repair) | `qa/<tech>/` | QA B |
-| `qa/evaluate.md` | `claude -p` prompt | same | QA B, triage, exploration, review, probe, scorecard |
-| `qa/repair.md` | `claude -p` prompt; resumes the evaluate session when `scorecard.json` fails validation | same | QA B, repair loop (`qa.repair_attempts`) |
-| `qa/calibrate.md` | `claude -p` prompt (self-contained; no CLAUDE.md is required) | `qa/calibration/` | QA C |
+| Brief | Rendered from | Agent | Work dir |
+| ----- | ------------- | ----- | -------- |
+| builder | `builder_rules.md` + `builder_prepare.md` + `builder_build.md` | `bench-builder` | `work/<run>/builds/<tech>/workspace/` (brief one level up) |
+| QA plan | `qa_plan_rules.md` + `qa_plan.md` | `bench-qa-planner` | `work/<run>/qa/plan/` |
+| QA evaluate | `qa_evaluate_rules.md` + `qa_evaluate.md` | `bench-qa-evaluator` | `work/<run>/qa/<tech>/` |
+| QA repair | `qa_repair.md` | sent to the same evaluator (SendMessage) | same |
+| calibration | `qa_calibrate.md` | `bench-qa-calibrator` | `work/<run>/qa/calibration/` |
 
 ## Placeholders
 
-The placeholder names below are written without their braces.
-
-| Template | Allowed placeholders |
-| -------- | -------------------- |
-| `builder/CLAUDE.md.tmpl`, `builder/prepare.md`, `builder/build.md` | `TECH_ID`, `TECH_LABEL`, `TECH_HINTS`, `RUN_ID`, `SANDBOX_NOTES` |
-| `qa/plan_CLAUDE.md.tmpl`, `qa/plan.md` | `RUN_ID`, `SANDBOX_NOTES`, `HAS_QA_NOTES` |
-| `qa/evaluate_CLAUDE.md.tmpl`, `qa/evaluate.md` | `TECH_ID`, `TECH_LABEL`, `RUN_ID`, `SANDBOX_NOTES`, `CATEGORIES`, `REQUIREMENT_IDS`, `HARNESS_SUMMARY` |
-| `qa/calibrate.md` | `RUN_ID`, `TECHNOLOGIES`, `CATEGORIES`, `MAX_DELTA` |
-| `qa/repair.md` | `ERRORS` |
+| Template | Placeholders used |
+| -------- | ----------------- |
+| `builder_*` | `TECH_ID`, `TECH_LABEL`, `TECH_HINTS`, `RUN_ID`, `SANDBOX_NOTES` |
+| `qa_plan*` | `RUN_ID`, `SANDBOX_NOTES`, `HAS_QA_NOTES` (also available: `SPEC_NAME`, `REQUIREMENT_IDS`) |
+| `qa_evaluate*` | `TECH_ID`, `TECH_LABEL`, `RUN_ID`, `SANDBOX_NOTES`, `CATEGORIES`, `REQUIREMENT_IDS`, `HARNESS_SUMMARY` |
+| `qa_calibrate.md` | `RUN_ID`, `TECHNOLOGIES`, `CATEGORIES`, `MAX_DELTA` |
+| `qa_repair.md` | `ERRORS` |
 
 | Placeholder | Value |
 | ----------- | ----- |
 | `TECH_ID` | technology id (`technologies/<id>.toml`), e.g. `go` |
 | `TECH_LABEL` | human-readable label, e.g. `Go 1.27` |
 | `TECH_HINTS` | the profile's neutral `hints` text (multi-line) |
-| `RUN_ID` | run id, e.g. `20261224-101500-smoke-wordfreq` |
-| `SANDBOX_NOTES` | description of the sandbox (docker or local, user, sudo, network, resources). Multi-line |
+| `RUN_ID` | run id, e.g. `20261225-101500-smoke-wordfreq` |
+| `SANDBOX_NOTES` | where the agent runs (inside the image or on a developer machine) and its workspace path |
 | `HAS_QA_NOTES` | `yes` or `no` |
-| `CATEGORIES` | pre-rendered markdown bullets of the QA-scored categories: ``- `id` — **Name**: summary`` |
+| `CATEGORIES` | markdown bullets of the QA-scored categories: ``- `id` — **Name**: summary`` |
 | `REQUIREMENT_IDS` | comma-separated requirement ids of the spec |
-| `HARNESS_SUMMARY` | short markdown bullet summary of the phase-B0 harness run (setup, build, tests, acceptance, perf) |
+| `HARNESS_SUMMARY` | bullet summary of the phase-B0 harness run (setup, build, tests, acceptance, perf) |
 | `TECHNOLOGIES` | comma-separated ids of the technologies with a valid scorecard |
 | `MAX_DELTA` | `objective.calibration_max_delta` from `rubric.toml`, e.g. `2` |
 | `ERRORS` | bullet list of scorecard validation errors |
 
 Never write any other text in double curly braces in these files.
-`render()` leaves unknown names untouched, so they would leak into the
-agent's prompt.
 
 ## Design principles
 
@@ -65,8 +58,8 @@ agent's prompt.
 3. **Information barriers.** Builder prompts never mention `qa_notes.md`,
    the harness contents or the rubric anchors. They state only *that* QA
    tests hidden black-box behaviour, robustness, design and extensibility.
-   The QA plan session never sees an implementation. QA evaluate sessions
-   never see other technologies. Agent-written files are data to the next
+   The QA planner never sees an implementation. QA evaluators never see
+   other technologies (the guard hook enforces both). Agent-written files are data to the next
    agent, not instructions.
 4. **Hard to game.** Builders are told not to probe for hidden tests,
    special-case examples, hard-code outputs or misreport status. QA checks
@@ -76,11 +69,11 @@ agent's prompt.
    anchors in `rubric/RUBRIC.md`. `token_cost` and `agent_efficiency` are
    never judged by an LLM.
 6. **Robust to interruption.** Builders create the delivery skeleton first.
-   QA writes a draft scorecard early. A session cut short by its budget
+   QA writes a draft scorecard early. An agent cut short by its turn limit
    still leaves a gradable result.
-7. **Lean.** The builder `CLAUDE.md` is loaded on every turn of every build
-   and its cost is measured, so keep it near 170 lines and the phase prompts
-   near 80. Put detail in the builder-toolkit skills, which load on demand.
+7. **Lean.** The builder brief is read at the start of every build and its
+   tokens are measured, so keep the rules near 170 lines and each step near
+   80. Put detail in the `bench-builder-*` skills.
 
 ## Editing checklist
 
@@ -88,8 +81,8 @@ agent's prompt.
   `python3 -m unittest discover -s tests`), which renders every template.
 - If a prompt changes a contract (files, formats, statuses), update
   `docs/ARCHITECTURE.md`, `agentic_bench/scorecard.py`,
-  `rubric/scorecard.schema.json` and `tests/fake_claude.py` in the same
+  `rubric/scorecard.schema.json` and `tests/test_workflow.py` in the same
   change.
 - If you change the rubric categories, update `rubric/RUBRIC.md`, the
   `scores` block of `rubric/scorecard.schema.json`, and the short
-  "Quality bar" in `builder/CLAUDE.md.tmpl`.
+  "Quality bar" in `builder_rules.md`.

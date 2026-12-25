@@ -1,12 +1,18 @@
-# agentic-bench sandbox image
+# agentic-bench image
 
-`agentic-bench:latest` is the disposable container every benchmark job runs in:
-one container per build and one per QA evaluation (see
-`docs/ARCHITECTURE.md` §4.2). The orchestrator starts it with
-`docker run -d … agentic-bench:latest sleep infinity`, bind-mounts the job's work
-dir at `/work` and the plugins read-only at `/opt/agentic-bench/plugins`, and runs
-everything with `docker exec`. The QA phase uses a fresh container from the same
-image, so a build that works here works for QA.
+`agentic-bench:latest` holds every toolchain the technology profiles need, plus
+Claude Code. It is used in two ways (see `docs/ARCHITECTURE.md`):
+
+1. **As the place Claude Code runs (recommended).** `make shell` starts Claude
+   Code inside the image with the repository mounted at `/repo`. Every builder
+   subagent then gets the same toolchains and passwordless `sudo`, and nothing it
+   does reaches your machine outside the mounted repository. Inside the image the
+   harness runs locally (no Docker in Docker).
+2. **As the clean-rebuild sandbox of phase B0.** When Claude Code runs on the host
+   and the image exists, `python3 -m agentic_bench harness` starts one fresh
+   container per technology (`docker run -d … sleep infinity`, the QA work dir
+   bind-mounted at `/work`, commands via `docker exec`), so every delivery is
+   rebuilt from scratch with its own scripts.
 
 ## Build
 
@@ -93,37 +99,27 @@ Then run `python3 -m agentic_bench doctor` to execute every profile's `check`.
 
 ## Authentication
 
-The image contains no credentials. The orchestrator forwards the host variables
-listed in `config.toml` `sandbox.pass_env` into each container when they are set:
+The image contains no credentials. `make shell` forwards these host variables
+into the container when they are set:
 
-* `ANTHROPIC_API_KEY`: a Console API key, billed per token.
 * `CLAUDE_CODE_OAUTH_TOKEN`: a long-lived token for a Claude subscription,
   created on the host with `claude setup-token`.
-* Bedrock / Vertex / gateway variables (`CLAUDE_CODE_USE_BEDROCK`,
-  `ANTHROPIC_BASE_URL`, …) and HTTP(S) proxies are forwarded the same way.
+* `ANTHROPIC_API_KEY`: a Console API key, billed per token.
 
-If both `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` are set, the API key
-wins. Unset it on the host if you mean to use the subscription token. Nothing
-from your host `~/.claude` is mounted, so personal settings, plugins and MCP
-servers do not leak into the benchmark.
-
-Manual smoke test (this costs tokens):
-
-```bash
-docker run --rm -e ANTHROPIC_API_KEY agentic-bench:latest \
-  claude -p "Reply with OK" --max-turns 1
-```
+If both are set, the API key wins. Unset it on the host if you mean to use the
+subscription token. Nothing from your host `~/.claude` is mounted, so your
+personal settings, plugins and MCP servers stay out of the benchmark; the
+repository's own `.claude/` (skills, agents, hooks) is what Claude Code loads.
+Harness containers (phase B0) get no credentials at all: they only build and
+run the deliveries.
 
 ## Security note
 
-Agents run Claude Code with `--permission-mode bypassPermissions`: they can run
-any command, use `sudo`, install packages and reach the network (`sandbox.network
-= "bridge"`, needed for the Claude API and package registries). The container
-limits damage to the host: only the job's work dir is mounted read-write, CPU and
-memory are capped, and the container is thrown away after the job. **It is not a
-hard security boundary.** A container shares the host kernel, the bind-mounted
-work dir is writable, and the network is open, so an agent could exfiltrate the
-credentials passed in or anything in `/work`. Use a dedicated API key with a spend
-limit, do not mount anything sensitive, and run the benchmark on a machine or VM
-you are comfortable exposing to arbitrary code. `sandbox.network = "none"` blocks
-egress, but it also blocks the Claude API unless you provide a proxy.
+Inside the image you may start Claude Code with a permissive mode so the
+parallel builders don't stall on prompts, for example
+`make shell CLAUDE_ARGS="--permission-mode auto"` or, only because the container
+is disposable, `CLAUDE_ARGS="--dangerously-skip-permissions"`. Agents can then
+run arbitrary commands as `agent` (with sudo) inside the container, and they can
+write to the mounted repository: the benchmark's guard hook keeps each agent in
+its own directory, but it is a best-effort barrier, not a security boundary.
+Network access is on (the Claude API needs it).

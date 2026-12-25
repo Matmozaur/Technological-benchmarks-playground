@@ -8,7 +8,7 @@ working inside it.
 | Suite | What it compares | Entry point |
 | ----- | ---------------- | ----------- |
 | [`core_language/`](core_language/) | Raw compute performance of C, C++, Rust, Go, Java, Python and Mojo on identical tasks (hyperfine) | `cd core_language && make build && make bench` |
-| [`agentic_dev/`](agentic_dev/) | How well technologies suit **fully autonomous, one-shot agentic development**: Claude Code builds the same spec in every technology, then a separate QA workflow tests and grades each build 0–10 per category | `cd agentic_dev && make help` |
+| [`agentic_dev/`](agentic_dev/) | How well technologies suit **fully autonomous, one-shot agentic development**: a Claude Code workflow builds the same spec in every technology with isolated subagents, then a separate QA workflow tests and grades each build 0–10 per category | `/bench-run <spec> <techs>` then `/bench-qa <run_id>` |
 | `old/` | Legacy REST-API comparison (wrk). Frozen: do not modify or extend | — |
 
 ## Golden rules (all suites)
@@ -18,39 +18,41 @@ working inside it.
    When you change a shared task, change every implementation and re-verify.
    For a second opinion, use the `benchmark-fairness-reviewer` agent.
 2. **Results are produced, never edited.** `*/results/**` and `agentic_dev/runs/**`
-   are gitignored outputs of the runners. A PreToolUse hook
-   (`.claude/hooks/protect_results.py`) blocks hand edits there.
+   are gitignored outputs of the runners (for agentic_dev: of the helper,
+   `python3 -m agentic_bench`). A PreToolUse hook (`.claude/hooks/protect_results.py`)
+   blocks hand edits there. Benchmark agents work in `agentic_dev/work/**`.
 3. **Docker-first.** Suites run in containers with resource limits from config
    (`.env` / `config.toml`) so results are reproducible. Local runs are for
    development.
 4. **Config over code.** Sizes, run counts, models, budgets and toggles live in
    each suite's `config.toml` / `.env`. Don't hard-code tunables in runners.
-5. **Spending money needs a request.** `agentic_dev` runs call Claude models and
-   cost real money. Never start `agentic_bench run` or `agentic_bench qa`
-   (or `make run` / `make qa`) unless the user asked for that run. Tests use a
-   fake `claude` binary and cost nothing.
+5. **Spending money needs a request.** `/bench-run` and `/bench-qa` start
+   Claude subagents and cost real money. Never start them, or their subagents,
+   unless the user asked for that run. Tests simulate the subagents and cost
+   nothing.
 6. **Stdlib Python** for tooling (runners, MCP server, hooks, harness library)
    unless a suite already depends on something (matplotlib for charts is optional).
 
 ## Claude Code setup in this repo
 
-* **Project skills** (`.claude/skills/`): `core-bench-run`, `core-bench-verify`,
-  `core-bench-add-language`, `core-bench-add-task`, `new-benchmark-suite`.
-* **Agent** (`.claude/agents/`): `benchmark-fairness-reviewer`, which checks
-  implementations and diffs for algorithmic equivalence, flag parity and
-  measurement bias.
-* **Plugins** (in-repo marketplace `tech-benchmarks`, `.claude-plugin/marketplace.json`):
-  * `agentic-bench`: the operator workflow (`/agentic-bench:new-spec`,
-    `:run-benchmark`, `:run-qa`, `:analyze-results`, `:add-technology`). It is enabled for
-    this project in `.claude/settings.json`.
-  * `builder-toolkit` and `qa-toolkit` are loaded **into the benchmark agents**
-    by the orchestrator (`--plugin-dir`). They are not meant for interactive use.
-  * Local development of the plugins: `/plugin marketplace add ./` or
-    `claude --plugin-dir agentic_dev/plugins/<name>`.
+* **Project skills** (`.claude/skills/`):
+  * core_language: `core-bench-run`, `core-bench-verify`, `core-bench-add-language`,
+    `core-bench-add-task`; repo: `new-benchmark-suite`.
+  * agentic_dev workflow (user-invoked): `/bench-run`, `/bench-qa`; plus
+    `/bench-results`, `/bench-new-spec`, `/bench-add-technology`.
+  * agentic_dev toolkits, preloaded into the benchmark subagents (not for
+    interactive use): `bench-builder-*` and `bench-qa-*`.
+* **Agents** (`.claude/agents/`): `benchmark-fairness-reviewer` (algorithmic
+  equivalence, flag parity, measurement bias); the agentic_dev subagents
+  `bench-builder`, `bench-qa-planner`, `bench-qa-evaluator`, `bench-qa-calibrator`,
+  the QA specialists `bench-qa-*` and `bench-spec-reviewer`. The `bench-*`
+  agents are started only by the workflow skills.
 * **MCP server** `bench-results` (`.mcp.json` → `tools/bench_mcp/server.py`,
   zero dependencies) exposes read-only access to core_language results and
   agentic_dev runs, scores and scorecards.
-* **Hook**: `protect_results.py` (see rule 2).
+* **Hooks**: `protect_results.py` (rule 2, project-wide); `bench_guard.py` and
+  `bench_delivery_gate.py` (agent-scoped, declared in the `bench-*` agents'
+  frontmatter: information barriers and the builder stop gate).
 
 ## Common commands
 
@@ -59,14 +61,14 @@ working inside it.
 cd core_language && make build && make loop LANGS="c rust go"
 python3 core_language/bench/verify_checksums.py --build      # all languages agree?
 
-# agentic_dev (from agentic_dev/)
-make test                                   # orchestrator + harness tests, no model calls
-python3 -m agentic_bench doctor             # docker image, credentials, toolchains
-python3 -m agentic_bench list | status <run_id>
+# agentic_dev (from agentic_dev/; the benchmark itself runs in Claude Code: /bench-run, /bench-qa)
+make test                                   # helper, hooks and harness tests, no model calls
+make shell                                  # Claude Code inside the agentic-bench image
+python3 -m agentic_bench doctor             # harness sandbox, toolchains
+python3 -m agentic_bench list | status <run_id> | finalize <run_id>
 
 # repo tooling
 python3 -m unittest tools/bench_mcp/test_server.py
-claude plugin validate agentic_dev/plugins/<name>
 ```
 
 ## Adding things
@@ -75,8 +77,7 @@ claude plugin validate agentic_dev/plugins/<name>
   layout: README, CLAUDE.md, config, Dockerfile + compose, Makefile, runner
   writing `results/summary.json`. Then register the suite in the table above and in README.md.
 * New language for core_language: use the `core-bench-add-language` skill.
-* New technology / spec for agentic_dev: `/agentic-bench:add-technology`,
-  `/agentic-bench:new-spec`.
+* New technology / spec for agentic_dev: `/bench-add-technology`, `/bench-new-spec`.
 
 ## Conventions
 

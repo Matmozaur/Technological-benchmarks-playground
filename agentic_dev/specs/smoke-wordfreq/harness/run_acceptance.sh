@@ -12,11 +12,11 @@ SUBJECT="$1"
 OUT="$2"
 mkdir -p "$OUT" || exit 3
 
-# harness_lib is copied into $HERE/harness_lib by the orchestrator. Fallbacks for
-# running straight from the repository: $HARNESS_LIB_PARENT, then the qa-toolkit plugin.
+# harness_lib is copied into $HERE/harness_lib by the workflow helper. Fallbacks for
+# running straight from the repository: $HARNESS_LIB_PARENT, then agentic_dev/ (which holds harness_lib/).
 LIB_PARENT="$HERE"
 if [ ! -d "$HERE/harness_lib" ]; then
-  for cand in "${HARNESS_LIB_PARENT:-}" "$HERE/../../../plugins/qa-toolkit"; do
+  for cand in "${HARNESS_LIB_PARENT:-}" "$HERE/../../.."; do
     if [ -n "$cand" ] && [ -d "$cand/harness_lib" ]; then LIB_PARENT="$(cd "$cand" && pwd)"; break; fi
   done
 fi

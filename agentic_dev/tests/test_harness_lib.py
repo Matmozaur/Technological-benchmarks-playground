@@ -1,4 +1,4 @@
-"""Unit tests for plugins/qa-toolkit/harness_lib (the shared black-box harness library)."""
+"""Unit tests for agentic_dev/harness_lib (the shared black-box harness library)."""
 from __future__ import annotations
 
 import hashlib
@@ -17,7 +17,7 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-LIB_PARENT = ROOT / "plugins" / "qa-toolkit"
+LIB_PARENT = ROOT
 FIXTURES = ROOT / "tests" / "fixtures" / "subjects"
 if str(LIB_PARENT) not in sys.path:
     sys.path.insert(0, str(LIB_PARENT))

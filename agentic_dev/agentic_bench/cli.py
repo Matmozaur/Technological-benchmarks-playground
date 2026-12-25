@@ -1,220 +1,132 @@
-"""Command line interface: `python3 -m agentic_bench <command> ...` (docs/ARCHITECTURE.md §10)."""
+"""`python3 -m agentic_bench <command>`: the deterministic helper behind the Claude Code
+workflow skills (/bench-run, /bench-qa, /bench-results). It never calls a model.
+
+Every step command prints one JSON object on stdout for the calling skill.
+"""
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 
-from . import util
+from . import workflow
 from .config import load_config
-from .layout import RunLayout, list_runs
+from .layout import list_runs
 
 
-def _layout(cfg: dict, run_id: str) -> RunLayout:
-    layout = RunLayout(cfg, run_id)
-    if not layout.run_json.exists():
-        raise SystemExit(f"run not found: {layout.root}  (see `python3 -m agentic_bench list`)")
-    return layout
+def _print(obj) -> None:
+    print(json.dumps(obj, indent=2, ensure_ascii=False))
 
 
-def cmd_run(cfg: dict, args: argparse.Namespace) -> int:
-    from . import build
-
-    layout = build.create_run(cfg, args.spec, args.tech, run_id=args.run_id)
-    util.log(f"run {layout.run_id} created at {layout.root}")
-    statuses = build.run_builds(cfg, layout)
-    _print_statuses("build", statuses)
-    print(f"\nBuilds finished. Start QA separately, e.g.:\n"
-          f"  python3 -m agentic_bench qa {layout.run_id} --model <qa-model>")
-    return 0 if statuses and all(s == "succeeded" for s in statuses.values()) else 1
+def _usage_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--status", default="completed", choices=workflow.AGENT_STATUSES,
+                   help="how the subagent ended")
+    p.add_argument("--tokens", type=float, help="total_tokens from the subagent's completion notice")
+    p.add_argument("--tool-uses", type=float, help="tool_uses from the completion notice")
+    p.add_argument("--duration-ms", type=float, help="duration_ms from the completion notice")
+    p.add_argument("--model", help="model the subagent ran on")
 
 
-def cmd_build(cfg: dict, args: argparse.Namespace) -> int:
-    from . import build
-
-    layout = _layout(cfg, args.run_id)
-    statuses = build.run_builds(cfg, layout, techs=args.tech, force=args.force)
-    _print_statuses("build", statuses)
-    return 0 if all(s == "succeeded" for s in statuses.values()) else 1
-
-
-def cmd_qa(cfg: dict, args: argparse.Namespace) -> int:
-    from . import qa
-
-    layout = _layout(cfg, args.run_id)
-    result = qa.run_qa(
-        cfg, layout,
-        techs=args.tech,
-        phase=args.phase,
-        regenerate_harness=args.regenerate_harness,
-        force=args.force,
-    )
-    _print_statuses("qa", result.get("status", {}))
-    if result.get("report"):
-        print(f"\nReport: {result['report']}")
-    return 0 if result.get("ok", False) else 1
-
-
-def cmd_score(cfg: dict, args: argparse.Namespace) -> int:
-    from . import scoring
-
-    layout = _layout(cfg, args.run_id)
-    scores = scoring.score_run(cfg, layout, calibrated=True)
-    for rank, tech in enumerate(scores.get("ranking", []), 1):
-        overall = scores["technologies"][tech]["overall"].get(scores["default_profile"])
-        print(f"{rank:>2}. {tech:<20} {overall if overall is not None else 'n/a'}")
-    print(f"\n{layout.scores_json}")
-    return 0
-
-
-def cmd_report(cfg: dict, args: argparse.Namespace) -> int:
-    from . import report
-
-    layout = _layout(cfg, args.run_id)
-    path = report.write_report(cfg, layout)
-    print(path)
-    return 0
-
-
-def cmd_list(cfg: dict, args: argparse.Namespace) -> int:
-    runs = list_runs(cfg)
-    if not runs:
-        print("no runs yet")
-        return 0
-    for run_id in runs:
-        data = RunLayout(cfg, run_id).load_run()
-        techs = ",".join(t["id"] for t in data.get("technologies", []))
-        build_m = data.get("build", {}).get("model", "?")
-        qa_m = data.get("qa", {}).get("model", "-")
-        print(f"{run_id:<45} spec={data.get('spec', {}).get('name', '?'):<18} "
-              f"techs={techs:<30} builder={build_m:<8} qa={qa_m}")
-    return 0
-
-
-def cmd_status(cfg: dict, args: argparse.Namespace) -> int:
-    layout = _layout(cfg, args.run_id)
-    data = layout.load_run()
-    print(f"run      {layout.run_id}\nspec     {data.get('spec', {}).get('name')}\n"
-          f"dir      {layout.root}")
-    for section in ("build", "qa"):
-        sec = data.get(section) or {}
-        if not sec:
-            continue
-        print(f"\n[{section}] model={sec.get('model')} sandbox={sec.get('sandbox')}")
-        for key, status in (sec.get("status") or {}).items():
-            extra = ""
-            if section == "build":
-                b = util.read_json(layout.build_json(key), {}) or {}
-                tot = b.get("totals") or {}
-                if tot:
-                    extra = (f"  cost=${tot.get('total_cost_usd', 0):.2f} turns={tot.get('num_turns', 0)} "
-                             f"wall={tot.get('wall_clock_s', 0):.0f}s")
-            print(f"  {key:<20} {status}{extra}")
-    if layout.scores_json.exists():
-        print(f"\nscores   {layout.scores_json}")
-    if (layout.report_dir / "report.md").exists():
-        print(f"report   {layout.report_dir / 'report.md'}")
-    return 0
-
-
-def cmd_doctor(cfg: dict, args: argparse.Namespace) -> int:
-    from . import sandbox
-
-    mode = args.sandbox or cfg["sandbox"]["mode"]
-    ok_all = True
-    for name, ok, detail in sandbox.doctor(cfg, mode):
-        ok_all &= ok
-        print(f"{'OK ' if ok else 'ERR'}  {name:<34} {detail}")
-    return 0 if ok_all else 1
-
-
-def _print_statuses(section: str, statuses: dict) -> None:
-    if not statuses:
-        return
-    print(f"\n{section} status:")
-    for key, status in statuses.items():
-        print(f"  {key:<20} {status}")
+def _secs(ms):
+    return None if ms is None else ms / 1000.0
 
 
 def build_parser() -> argparse.ArgumentParser:
-    common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--config", help="path to config.toml (default: agentic_dev/config.toml)")
-    common.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE",
-                        help="override a config value, e.g. --set build.build.max_budget_usd=10")
+    ap = argparse.ArgumentParser(prog="agentic_bench", description=__doc__.splitlines()[0])
+    ap.add_argument("--config", help="path to config.toml (default: agentic_dev/config.toml)")
+    ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                    help="override a config value, e.g. --set qa.max_parallel=2")
+    sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = argparse.ArgumentParser(
-        prog="agentic_bench",
-        description="Benchmark technologies for fully autonomous (agentic) one-shot development.",
-    )
-    sub = p.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("init", help="create a run: frozen spec, workspaces and builder briefs")
+    p.add_argument("--spec", required=True, help="spec name under specs/, a spec dir or a SPEC.md")
+    p.add_argument("--tech", nargs="+", required=True, help="technologies to compare")
+    p.add_argument("--model", help="builder model recorded in run.json (default: build.model)")
+    p.add_argument("--run-id")
 
-    r = sub.add_parser("run", parents=[common], help="create a run and build every technology")
-    r.add_argument("--spec", required=True, help="spec dir, path to SPEC.md, or a name under specs/")
-    r.add_argument("--tech", nargs="+", required=True, metavar="TECH", help="technologies to compare")
-    r.add_argument("--model", help="builder model (default: build.model)")
-    r.add_argument("--sandbox", choices=["docker", "local"], help="sandbox mode (default: sandbox.mode)")
-    r.add_argument("--parallel", type=int, help="concurrent builds (default: build.max_parallel)")
-    r.add_argument("--run-id", help="explicit run id")
-    r.set_defaults(func=cmd_run)
+    p = sub.add_parser("record-build", help="after a builder finished: delivery check + metrics")
+    p.add_argument("run_id"); p.add_argument("tech")
+    _usage_args(p)
+    p.add_argument("--note", default="")
 
-    b = sub.add_parser("build", parents=[common], help="(re)build technologies of an existing run")
-    b.add_argument("run_id")
-    b.add_argument("--tech", nargs="+", metavar="TECH")
-    b.add_argument("--model")
-    b.add_argument("--sandbox", choices=["docker", "local"])
-    b.add_argument("--parallel", type=int)
-    b.add_argument("--force", action="store_true", help="rebuild even if already finished")
-    b.set_defaults(func=cmd_build)
+    p = sub.add_parser("qa-start", help="record the QA model and prepare phase A (plan)")
+    p.add_argument("run_id"); p.add_argument("--model", required=True)
+    p.add_argument("--regenerate-harness", action="store_true")
 
-    q = sub.add_parser("qa", parents=[common], help="QA: shared harness, per-tech evaluation, calibration")
-    q.add_argument("run_id")
-    q.add_argument("--model", help="QA model (default: qa.model)")
-    q.add_argument("--tech", nargs="+", metavar="TECH")
-    q.add_argument("--sandbox", choices=["docker", "local"])
-    q.add_argument("--parallel", type=int)
-    q.add_argument("--phase", default="all", choices=["all", "plan", "harness", "evaluate", "calibrate"])
-    q.add_argument("--regenerate-harness", action="store_true",
-                   help="write a new harness even if the spec ships one")
-    q.add_argument("--force", action="store_true", help="redo already finished QA steps")
-    q.set_defaults(func=cmd_qa)
+    p = sub.add_parser("plan-done", help="after the harness author finished")
+    p.add_argument("run_id")
 
-    s = sub.add_parser("score", parents=[common], help="(re)compute scores.json")
-    s.add_argument("run_id")
-    s.set_defaults(func=cmd_score)
+    p = sub.add_parser("harness", help="phase B0: clean rebuild + shared harness per technology")
+    p.add_argument("run_id"); p.add_argument("--tech", nargs="+")
 
-    rp = sub.add_parser("report", parents=[common], help="(re)generate report/report.md")
-    rp.add_argument("run_id")
-    rp.set_defaults(func=cmd_report)
+    p = sub.add_parser("eval-prepare", help="phase B brief for one technology")
+    p.add_argument("run_id"); p.add_argument("tech")
 
-    ls = sub.add_parser("list", parents=[common], help="list runs")
-    ls.set_defaults(func=cmd_list)
+    p = sub.add_parser("eval-done", help="after an evaluator finished: validate the scorecard")
+    p.add_argument("run_id"); p.add_argument("tech")
+    _usage_args(p)
+    p.add_argument("--attempt", type=int, default=0, help="0 for the first try, n for the n-th repair")
 
-    st = sub.add_parser("status", parents=[common], help="show the status of a run")
-    st.add_argument("run_id")
-    st.set_defaults(func=cmd_status)
+    p = sub.add_parser("calibrate-prepare", help="phase C brief")
+    p.add_argument("run_id")
+    p = sub.add_parser("calibrate-done", help="after the calibrator finished")
+    p.add_argument("run_id")
 
-    d = sub.add_parser("doctor", parents=[common], help="check docker/claude/credentials/toolchains")
-    d.add_argument("--sandbox", choices=["docker", "local"])
-    d.set_defaults(func=cmd_doctor)
-    return p
+    p = sub.add_parser("finalize", help="scores.json and report/report.md (free, repeatable)")
+    p.add_argument("run_id")
+    p = sub.add_parser("status", help="state of one run")
+    p.add_argument("run_id")
+    sub.add_parser("list", help="list runs")
+    sub.add_parser("doctor", help="check git, python, harness sandbox and toolchains")
+    return ap
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    overrides = list(args.overrides)
-    # Convenience flags are sugar for --set overrides.
-    section = "qa" if args.command == "qa" else "build"
-    if getattr(args, "model", None):
-        overrides.append(f'{section}.model="{args.model}"')
-    if getattr(args, "parallel", None):
-        overrides.append(f"{section}.max_parallel={args.parallel}")
-    if getattr(args, "sandbox", None) and args.command != "doctor":
-        overrides.append(f'sandbox.mode="{args.sandbox}"')
-    cfg = load_config(args.config, overrides)
+    cfg = load_config(args.config, args.set)
     try:
-        return int(args.func(cfg, args) or 0)
-    except KeyboardInterrupt:
-        util.log("interrupted")
-        return 130
+        if args.cmd == "init":
+            _print(workflow.init_run(cfg, args.spec, args.tech, model=args.model, run_id=args.run_id))
+        elif args.cmd == "record-build":
+            _print(workflow.record_build(cfg, args.run_id, args.tech, agent_status=args.status,
+                                         total_tokens=args.tokens, tool_uses=args.tool_uses,
+                                         duration_s=_secs(args.duration_ms), model=args.model,
+                                         note=args.note))
+        elif args.cmd == "qa-start":
+            workflow.set_qa_model(cfg, args.run_id, args.model)
+            _print(workflow.prepare_plan(cfg, args.run_id, regenerate=args.regenerate_harness))
+        elif args.cmd == "plan-done":
+            _print(workflow.finish_plan(cfg, args.run_id))
+        elif args.cmd == "harness":
+            _print(workflow.run_harness(cfg, args.run_id, args.tech))
+        elif args.cmd == "eval-prepare":
+            _print(workflow.prepare_eval(cfg, args.run_id, args.tech))
+        elif args.cmd == "eval-done":
+            _print(workflow.finish_eval(cfg, args.run_id, args.tech, agent_status=args.status,
+                                        total_tokens=args.tokens, tool_uses=args.tool_uses,
+                                        duration_s=_secs(args.duration_ms), model=args.model,
+                                        attempt=args.attempt))
+        elif args.cmd == "calibrate-prepare":
+            _print(workflow.prepare_calibration(cfg, args.run_id))
+        elif args.cmd == "calibrate-done":
+            _print(workflow.finish_calibration(cfg, args.run_id))
+        elif args.cmd == "finalize":
+            _print(workflow.finalize(cfg, args.run_id))
+        elif args.cmd == "status":
+            _print(workflow.status(cfg, args.run_id))
+        elif args.cmd == "list":
+            _print(list_runs(cfg))
+        elif args.cmd == "doctor":
+            from .sandbox import doctor
+            ok_all = True
+            for name, ok, detail in doctor(cfg):
+                ok_all &= ok
+                print(f"{'OK ' if ok else 'ERR'}  {name}: {detail}")
+            return 0 if ok_all else 1
+    except workflow.WorkflowError as exc:
+        _print({"error": str(exc)})
+        return 2
+    return 0
 
 
 if __name__ == "__main__":

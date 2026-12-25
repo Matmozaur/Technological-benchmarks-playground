@@ -10,11 +10,8 @@
       "Bash(python3 -m agentic_bench list*)",
       "Bash(python3 -m agentic_bench status*)",
       "Bash(python3 -m agentic_bench doctor*)",
-      "Bash(python3 -m agentic_bench score*)",
-      "Bash(python3 -m agentic_bench report*)",
       "Bash(make list*)",
       "Bash(make test*)",
-      "Bash(claude plugin validate*)",
       "mcp__bench-results"
     ],
     "deny": [
@@ -38,16 +35,5 @@
   },
   "enabledMcpjsonServers": [
     "bench-results"
-  ],
-  "extraKnownMarketplaces": {
-    "tech-benchmarks": {
-      "source": {
-        "source": "github",
-        "repo": "Matmozaur/Technological-benchmarks-playground"
-      }
-    }
-  },
-  "enabledPlugins": {
-    "agentic-bench@tech-benchmarks": true
-  }
+  ]
 }

@@ -135,7 +135,12 @@ def relative_score(value, best, ppd, lower_is_better: bool = True) -> float:
 
 
 def weighted_tokens(totals: dict, weights: dict) -> float:
+    """Token-type weighted total; falls back to `total_tokens` (what a Claude Code
+    subagent's completion notice reports) when there is no per-type breakdown."""
     t = totals or {}
+    if not any(_num(t.get(k)) for k in ("input_tokens", "output_tokens", "cache_creation_input_tokens",
+                                        "cache_read_input_tokens")):
+        return _num(t.get("total_tokens")) or 0.0
     return (
         (_num(t.get("input_tokens")) or 0) * float(weights.get("input", 1.0))
         + (_num(t.get("output_tokens")) or 0) * float(weights.get("output", 5.0))
@@ -354,7 +359,8 @@ def _obj_agent_efficiency(inputs: dict[str, dict], obj: dict,
     walls, turns = {}, {}
     for t, i in inputs.items():
         tot = i["build"].get("totals") or {}
-        w, n = _num(tot.get("wall_clock_s")), _num(tot.get("num_turns"))
+        w = _num(tot.get("wall_clock_s"))
+        n = _num(tot.get("num_turns")) or _num(tot.get("tool_calls"))   # workflow: tool calls
         walls[t] = w if w and w > 0 else None
         turns[t] = n if n and n > 0 else None
     best_wall = min([v for v in walls.values() if v is not None], default=None)

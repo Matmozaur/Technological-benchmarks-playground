@@ -194,9 +194,6 @@ class Sandbox:
     def path(self, host_path: Path) -> str:
         raise NotImplementedError
 
-    def plugin_path(self, plugin: str) -> str:
-        raise NotImplementedError
-
     def sh(self, script: str, **kw) -> ExecResult:
         return self.exec(["bash", "-lc", script], **kw)
 
@@ -331,9 +328,6 @@ class LocalSandbox(Sandbox):
     def path(self, host_path: Path) -> str:
         return str(Path(host_path))
 
-    def plugin_path(self, plugin: str) -> str:
-        return str(Path(config.PLUGINS_DIR) / plugin)
-
     def _local_cwd(self, cwd: str | None) -> str:
         if not cwd:
             return str(self.workdir)
@@ -409,11 +403,6 @@ class DockerSandbox(Sandbox):
                 "--memory", str(get(self.cfg, "sandbox.memory", "8g")),
                 "--network", str(get(self.cfg, "sandbox.network", "bridge")),
                 "-v", f"{self.workdir}:{config.CONTAINER_WORKDIR}"]
-        plugins = Path(config.PLUGINS_DIR)
-        if plugins.is_dir():
-            args += ["-v", f"{plugins.resolve()}:{config.CONTAINER_PLUGINS_DIR}:ro"]
-        else:
-            self.log(f"warning: plugins dir {plugins} missing; not mounted")
         args += ["-w", config.CONTAINER_WORKDIR, self.image, "sleep", "infinity"]
         self.log(f"$ docker {_summarize_argv(args)}")
         r = self._docker(*args, timeout=300)
@@ -478,8 +467,6 @@ class DockerSandbox(Sandbox):
         s = rel.as_posix()
         return config.CONTAINER_WORKDIR if s == "." else f"{config.CONTAINER_WORKDIR}/{s}"
 
-    def plugin_path(self, plugin: str) -> str:
-        return f"{config.CONTAINER_PLUGINS_DIR}/{plugin}"
 
     def _command(self, argv, *, env, timeout_s, as_root, cwd):
         if not cwd:
@@ -505,7 +492,7 @@ class DockerSandbox(Sandbox):
 # ======================================================================== factory
 def open_sandbox(cfg: dict, *, name: str, workdir: Path, log_path: Path, tech_setup: str = "") -> Sandbox:
     """Create the sandbox for one job. Use `with open_sandbox(...) as sb:` (start/close)."""
-    mode = str(get(cfg, "sandbox.mode", "docker"))
+    mode = resolve_mode(cfg)
     kw = dict(name=name, workdir=Path(workdir), log_path=Path(log_path), tech_setup=tech_setup)
     if mode == "docker":
         return DockerSandbox(cfg, **kw)
@@ -514,27 +501,53 @@ def open_sandbox(cfg: dict, *, name: str, workdir: Path, log_path: Path, tech_se
     raise ValueError(f"unknown sandbox.mode {mode!r} (expected 'docker' or 'local')")
 
 
-def sandbox_notes(mode: str) -> str:
-    """Environment description rendered into agent prompts as {{SANDBOX_NOTES}}."""
-    if mode == "docker":
+def in_container() -> bool:
+    return Path("/.dockerenv").exists() or os.environ.get("AGENTIC_BENCH_IN_IMAGE") == "1"
+
+
+def docker_usable(cfg: dict) -> bool:
+    if not shutil.which("docker"):
+        return False
+    image = str(get(cfg, "sandbox.image", "agentic-bench:latest"))
+    try:
+        r = subprocess.run(["docker", "image", "inspect", image], capture_output=True, timeout=60,
+                           stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0
+
+
+def resolve_mode(cfg: dict) -> str:
+    """docker | local. `auto` picks docker when the sandbox image is usable here."""
+    mode = str(get(cfg, "sandbox.mode", "auto"))
+    if mode == "auto":
+        return "docker" if docker_usable(cfg) else "local"
+    if mode not in ("docker", "local"):
+        raise ValueError(f"unknown sandbox.mode {mode!r} (expected auto, docker or local)")
+    return mode
+
+
+def environment_notes(workspace: Path | None = None) -> str:
+    """Environment description rendered into agent briefs as {{SANDBOX_NOTES}}."""
+    where = f"`{workspace}`" if workspace else "the directory your brief names"
+    if in_container():
         return (
-            "You are running inside a disposable Ubuntu 24.04 Docker container dedicated to this job. "
-            "You are the non-root user `agent` with passwordless `sudo`, so you may install system "
-            "packages (e.g. `sudo apt-get install -y ...`). Network access is available. Your working "
-            "directory is /work: only /work persists after the session and only its contents are "
-            "visible to the people and tools that evaluate your work; everything else in the "
-            "container is discarded when the job ends."
+            "You run inside the disposable `agentic-bench` Docker container (Ubuntu 24.04) as the "
+            "non-root user `agent` with passwordless `sudo`, so you may install system packages "
+            f"(`sudo apt-get install -y ...`). Network access is available. Your workspace is {where}; "
+            "only it is kept and evaluated. Several builders run in parallel in this container: never "
+            "touch other directories of the repository, and don't change global state other builders "
+            "rely on (no removing packages, no global config edits)."
         )
-    if mode == "local":
-        return (
-            "You are running directly on a developer's machine, not in a container. Keep your work "
-            "inside the current working directory: do not read or modify other files on the machine, "
-            "do not install system-wide packages, do not change global configuration, and do not use "
-            "sudo. Allowed outside it: temporary directories you create (`mktemp -d`, e.g. for "
-            "clean-build checks or scratch copies) and the standard per-user caches of package "
-            "managers (pip/uv, npm, cargo, go, maven/gradle). Only this directory is kept and evaluated."
-        )
-    raise ValueError(f"unknown sandbox mode {mode!r}")
+    return (
+        "You run directly on a developer's machine, in parallel with other agents. Your workspace is "
+        f"{where}: keep all work there. Allowed outside it: temporary directories you create "
+        "(`mktemp -d`) and the standard per-user caches of package managers (pip/uv, npm, cargo, go, "
+        "maven/gradle, nuget). Do not read or modify other files on the machine or in the repository, "
+        "do not install system-wide packages, do not use sudo and do not change global configuration. "
+        "If a toolchain you need is missing, record it as a limitation instead of working around it "
+        "outside your workspace."
+    )
 
 
 # ========================================================================= doctor
@@ -553,86 +566,39 @@ def _run_check(argv: list[str], timeout: float = 120) -> tuple[bool, str]:
     return True, first
 
 
-def _credential_check(cfg: dict, mode: str) -> tuple[str, bool, str]:
-    pass_env = list(get(cfg, "sandbox.pass_env", []) or [])
-    set_vars = [v for v in CREDENTIAL_VARS if os.environ.get(v)]
-    if mode == "docker":
-        forwarded = [v for v in set_vars if v in pass_env]
-        not_fwd = [v for v in set_vars if v not in pass_env]
-        if forwarded:
-            detail = "forwarded: " + ", ".join(forwarded)
-            if not_fwd:
-                detail += f" (set but not in sandbox.pass_env: {', '.join(not_fwd)})"
-            return "credentials (host env)", True, detail
-        detail = ("none of " + ", ".join(CREDENTIAL_VARS) + " is set on the host (a host `claude` login "
-                  "does not reach containers: run `claude setup-token` and export CLAUDE_CODE_OAUTH_TOKEN, "
-                  "or export ANTHROPIC_API_KEY)")
-        if not_fwd:
-            detail = f"set but not in sandbox.pass_env: {', '.join(not_fwd)}"
-        return "credentials (host env)", False, detail
-    creds_file = Path(os.environ.get("CLAUDE_CONFIG_DIR", "~/.claude")).expanduser() / ".credentials.json"
-    if set_vars:
-        return "credentials", True, "env: " + ", ".join(set_vars)
-    if creds_file.is_file():
-        return "credentials", True, f"logged-in Claude Code session ({creds_file})"
-    return "credentials", False, "no credential env var and no ~/.claude/.credentials.json (run `claude` once and log in)"
-
-
-def doctor(cfg: dict, mode: str) -> list[tuple[str, bool, str]]:
+def doctor(cfg: dict) -> list[tuple[str, bool, str]]:
     """Environment checks for `python3 -m agentic_bench doctor`. Never prints secret values."""
     from .technologies import list_profiles
 
     checks: list[tuple[str, bool, str]] = []
     ok, detail = _run_check(["git", "--version"], 30)
-    checks.append(("git on host", ok, detail))
+    checks.append(("git", ok, detail))
+    checks.append(("python", sys.version_info >= (3, 11), sys.version.split()[0]))
+    checks.append(("running inside the agentic-bench image", True, "yes" if in_container() else
+                   "no (builders use this machine's toolchains; `make shell` runs Claude Code in the image)"))
+    mode = resolve_mode(cfg)
+    checks.append(("harness sandbox", True, f"{mode} (sandbox.mode={get(cfg, 'sandbox.mode', 'auto')})"))
     profiles = list_profiles()
     if mode == "docker":
-        ok, detail = _run_check(["docker", "info", "--format", "{{.ServerVersion}}"], 60)
-        checks.append(("docker daemon", ok, f"server {detail}" if ok else detail))
         image = str(get(cfg, "sandbox.image", "agentic-bench:latest"))
-        img_ok = False
-        if ok:
-            img_ok, detail = _run_check(["docker", "image", "inspect", "--format", "{{.Id}}", image], 60)
-            checks.append((f"image {image}", img_ok,
-                           detail[:19] if img_ok else "missing — build it with `make image`"))
-        if img_ok:
-            ok, detail = _run_check(["docker", "run", "--rm", image, "claude", "--version"], 180)
-            checks.append(("claude in image", ok, detail))
-        checks.append(_credential_check(cfg, mode))
-        for t in profiles if img_ok else []:
-            if not t.check:
-                continue
+        checks.append((f"image {image}", True, "present"))
+    for t in profiles:
+        if not t.check:
+            continue
+        if mode == "docker" and not in_container():
+            image = str(get(cfg, "sandbox.image", "agentic-bench:latest"))
             script = t.check
-            if t.setup:   # keep installer noise out of the detail line; show its tail on failure
+            if t.setup:
                 script = (f"{{ {t.setup}\n}} >/tmp/abench-setup.log 2>&1 || "
                           f"{{ tail -n 3 /tmp/abench-setup.log >&2; exit 1; }}\n{t.check}")
             user = ["-u", "root"] if t.setup else []
             ok, detail = _run_check(["docker", "run", "--rm", *user, image, "bash", "-lc", script],
                                     900 if t.setup else 180)
-            checks.append((f"toolchain {t.id}{' (setup+check)' if t.setup else ''}", ok, detail))
-    elif mode == "local":
-        binary = str(get(cfg, "claude.bin", "claude"))
-        found = shutil.which(binary) or (binary if Path(binary).is_file() else None)
-        if found:
-            ok, detail = _run_check([found, "--version"], 60)
+            where = "image"
         else:
-            ok, detail = False, f"{binary!r} not found on PATH"
-        checks.append(("claude CLI", ok, detail))
-        allow = bool(get(cfg, "sandbox.local_allow_bypass", False))
-        checks.append(("sandbox.local_allow_bypass", allow,
-                       "true (agents may run any command on this machine)" if allow
-                       else "false — local mode refuses to run; pass --set sandbox.local_allow_bypass=true"))
-        checks.append(_credential_check(cfg, mode))
-        tb = _timeout_bin()
-        checks.append(("coreutils timeout", True,
-                       tb or "not found; falling back to host-side process-group kill"))
-        for t in profiles:
-            if not t.check:
-                continue
             ok, detail = _run_check(["bash", "-lc", t.check], 120)
-            checks.append((f"toolchain {t.id} (host)", ok, detail))
-    else:
-        checks.append(("sandbox.mode", False, f"unknown mode {mode!r}"))
+            where = "here"
+        checks.append((f"toolchain {t.id} ({where})", ok, detail))
     return checks
 
 

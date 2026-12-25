@@ -14,7 +14,7 @@ python3 -m harness_lib.runner --tests tests --list   # self-check (PYTHONPATH = 
 Paths may be relative to any working directory. Both scripts always write their
 JSON. When `harness_lib/` has not been copied next to them (running straight from
 the repository), they fall back to `$HARNESS_LIB_PARENT`, then to
-`../../../plugins/qa-toolkit`.
+`../../..` (agentic_dev/, which holds `harness_lib/`).
 
 ## Design rules
 

@@ -1,6 +1,6 @@
 ---
 name: new-benchmark-suite
-description: Scaffold a new top-level benchmark suite in this repo, such as rest_api, orm, db/relational, db/time-series, db/vector, serialization or message queues. It follows the conventions of core_language, from a bundled template: README with tasks/config/run sections, CLAUDE.md, config.toml, a Dockerfile and docker-compose with resource limits from .env, a Makefile with build/bench/check/list/local targets, gitignored results/, and a hyperfine runner producing summary.json plus per-task JSON and charts. The skill also registers the suite in the root README and CLAUDE.md. Use when the user wants to start benchmarking a new category of technologies.
+description: "Scaffold a new top-level benchmark suite in this repo, such as rest_api, orm, db/relational, db/time-series, db/vector, serialization or message queues. It follows the conventions of core_language, from a bundled template: README with tasks/config/run sections, CLAUDE.md, config.toml, a Dockerfile and docker-compose with resource limits from .env, a Makefile with build/bench/check/list/local targets, gitignored results/, and a hyperfine runner producing summary.json plus per-task JSON and charts. The skill also registers the suite in the root README and CLAUDE.md. Use when the user wants to start benchmarking a new category of technologies."
 argument-hint: "<suite-path> [what is compared]  e.g. db/vector \"pgvector vs qdrant vs milvus\""
 ---
 

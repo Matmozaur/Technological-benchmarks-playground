@@ -1,11 +1,11 @@
 """Every path of a run (see docs/ARCHITECTURE.md §4). Nothing else hard-codes run paths.
 
 Two kinds of directories exist:
-* *out* dirs — always inside the run dir (`runs/<run_id>/...`): metadata, transcripts,
-  scorecards, scores, reports.
-* *work* dirs — where an agent's cwd lives. In docker mode they are the out dirs; in
-  local mode they live under `paths.local_workdir_root/<run_id>/...`, outside the repo,
-  so that the repo's CLAUDE.md files never load into benchmark agents.
+* *out* dirs, under `runs/<run_id>/` (paths.runs_dir): run.json, build.json, harness
+  results, scorecards, scores and reports. Only the helper writes there, and the
+  results-protection hook keeps hand edits out.
+* *work* dirs, under `work/<run_id>/` (paths.work_dir): where the benchmark subagents
+  work (build workspaces, QA directories). The helper copies their outputs to *out*.
 """
 from __future__ import annotations
 
@@ -72,11 +72,8 @@ class RunLayout:
     def report_dir(self) -> Path:
         return self.root / "report"
 
-    def work_root(self, mode: str) -> Path:
-        if mode == "docker":
-            return self.root
-        base = Path(get(self.cfg, "paths.local_workdir_root", "~/.cache/agentic-bench/work"))
-        return base.expanduser().resolve() / self.run_id
+    def work_root(self, mode: str = "") -> Path:
+        return resolve_path(get(self.cfg, "paths.work_dir", "work")) / self.run_id
 
     # ---------------------------------------------------------------- build
     def build_dir(self, tech: str) -> Path:
@@ -91,7 +88,7 @@ class RunLayout:
     def build_sandbox_log(self, tech: str) -> Path:
         return self.build_dir(tech) / "sandbox.log"
 
-    def build_workspace(self, tech: str, mode: str) -> Path:
+    def build_workspace(self, tech: str, mode: str = "") -> Path:
         """Where a NEW build workspace is created. Afterwards, `build.json.workspace`
         is authoritative (use `delivered_workspace`)."""
         return self.work_root(mode) / "builds" / tech / "workspace"
@@ -110,13 +107,13 @@ class RunLayout:
     def qa_plan_out(self) -> Path:
         return self.qa_dir / "plan"
 
-    def qa_plan_work(self, mode: str) -> Path:
+    def qa_plan_work(self, mode: str = "") -> Path:
         return self.work_root(mode) / "qa" / "plan"
 
     def qa_tech_out(self, tech: str) -> Path:
         return self.qa_dir / tech
 
-    def qa_tech_work(self, tech: str, mode: str) -> Path:
+    def qa_tech_work(self, tech: str, mode: str = "") -> Path:
         return self.work_root(mode) / "qa" / tech
 
     def scorecard(self, tech: str) -> Path:
@@ -131,7 +128,7 @@ class RunLayout:
     def calibration_out(self) -> Path:
         return self.qa_dir / "calibration"
 
-    def calibration_work(self, mode: str) -> Path:
+    def calibration_work(self, mode: str = "") -> Path:
         return self.work_root(mode) / "qa" / "calibration"
 
     def calibration_json(self) -> Path:

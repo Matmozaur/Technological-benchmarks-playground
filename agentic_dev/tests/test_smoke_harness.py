@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 HARNESS = ROOT / "specs" / "smoke-wordfreq" / "harness"
-LIB = ROOT / "plugins" / "qa-toolkit" / "harness_lib"
+LIB = ROOT / "harness_lib"
 FIXTURES = ROOT / "tests" / "fixtures" / "subjects"
 SPEC_REQUIREMENTS = {"FR-1", "FR-2", "FR-3", "FR-4", "FR-5", "FR-6", "IR-1", "NFR-2"}
 VALID_TAGS = {"functional", "edge_case", "invalid_input", "robustness", "concurrency", "security"}

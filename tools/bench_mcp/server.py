@@ -323,7 +323,7 @@ def tool_agentic_list_runs(args):
     runs = [_run_overview(r) for r in reversed(ids)]  # newest first
     if not runs:
         return (f"No agentic_dev runs yet in {rel(runs_dir())}. Start one with "
-                "`cd agentic_dev && python3 -m agentic_bench run --spec specs/<name> --tech <a> <b>`.",
+                "`/bench-run <spec> <tech> <tech>` in Claude Code.",
                 {"runs_dir": str(runs_dir()), "runs": []})
 
     def statuses(d):
@@ -436,8 +436,8 @@ def tool_agentic_scores(args):
     scores, src = load_scores(run)
     if scores is None:
         raise ToolError(f"run {run.name!r} has no scores.json yet. Run "
-                        f"`python3 -m agentic_bench qa {run.name}` (QA ends with scoring) or "
-                        f"`python3 -m agentic_bench score {run.name}`.")
+                        f"`/bench-qa {run.name}` in Claude Code (QA ends with scoring) or "
+                        f"`cd agentic_dev && python3 -m agentic_bench finalize {run.name}`.")
     profiles = scores.get("profiles") or {}
     profile = args.get("profile") or scores.get("default_profile") or (next(iter(profiles), None))
     if profiles and profile not in profiles:
@@ -500,7 +500,7 @@ def tool_agentic_scorecard(args):
         known = [t for t in tech_ids(rj)]
         raise ToolError(f"no scorecard for {tech!r} in run {run.name!r} "
                         f"(QA status: {status or 'not started'}; technologies: {', '.join(known) or '-'}). "
-                        f"Run `python3 -m agentic_bench qa {run.name} --tech {tech}`.")
+                        f"Run `/bench-qa {run.name} {tech}` in Claude Code.")
 
     issues = [i for i in (card.get("issues") or []) if isinstance(i, dict)]
     by_sev = {s: [] for s in SEVERITY_ORDER}

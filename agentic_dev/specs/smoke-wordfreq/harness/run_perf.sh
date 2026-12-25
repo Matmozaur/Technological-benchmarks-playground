@@ -15,7 +15,7 @@ mkdir -p "$OUT" || exit 3
 
 LIB_PARENT="$HERE"
 if [ ! -d "$HERE/harness_lib" ]; then
-  for cand in "${HARNESS_LIB_PARENT:-}" "$HERE/../../../plugins/qa-toolkit"; do
+  for cand in "${HARNESS_LIB_PARENT:-}" "$HERE/../../.."; do
     if [ -n "$cand" ] && [ -d "$cand/harness_lib" ]; then LIB_PARENT="$(cd "$cand" && pwd)"; break; fi
   done
 fi

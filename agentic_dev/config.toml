@@ -1,75 +1,28 @@
-# agentic_dev benchmark configuration.
-# Every key can be overridden per invocation:  --set section.key=value
-# (e.g. --set build.model=sonnet --set build.build.max_budget_usd=10).
-# See docs/ARCHITECTURE.md for what each phase does.
+# agentic_dev benchmark configuration, read by the workflow skills (/bench-run, /bench-qa)
+# and by the helper (python3 -m agentic_bench). Override per call: --set section.key=value.
 
 [paths]
-runs_dir = "runs"                                  # relative to agentic_dev/ (gitignored)
-# Local sandbox mode only: agent working directories must live OUTSIDE this repo,
-# otherwise Claude Code would load the repo's CLAUDE.md files into the agents.
-local_workdir_root = "~/.cache/agentic-bench/work"
-
-[claude]
-bin = "claude"          # Claude Code CLI (inside the container in docker mode)
-extra_args = []         # appended to every `claude -p` invocation
-
-[sandbox]
-mode = "docker"                     # "docker" (recommended, isolated) | "local" (runs on the host)
-image = "agentic-bench:latest"      # build with `make image`
-network = "bridge"                  # "bridge" | "none" ("none" also blocks the Claude API unless proxied)
-cpus = 4                            # per container
-memory = "8g"                       # per container
-# Host environment variables forwarded into sandboxes when set (credentials, proxies).
-pass_env = [
-  "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
-  "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "AWS_REGION", "AWS_PROFILE",
-  "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_BEARER_TOKEN_BEDROCK",
-  "ANTHROPIC_VERTEX_PROJECT_ID", "CLOUD_ML_REGION",
-  "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
-]
-# Local mode lets agents run arbitrary commands on this machine with permission
-# checks bypassed. It is refused unless you opt in explicitly.
-local_allow_bypass = false
-local_setting_sources = "project,local"   # keep your personal user settings/plugins out of the benchmark
+runs_dir = "runs"              # measured outputs, written only by the helper (gitignored, hook-protected)
+work_dir = "work"              # where the benchmark subagents work (gitignored)
 
 [build]
-model = "opus"                 # builder model (alias or full id)
-effort = ""                    # "" = CLI default | low | medium | high | xhigh | max
-max_parallel = 3               # technologies built concurrently
-self_tooling_phase = true      # phase 1 "prepare" (plan + extend own tooling) before phase 2 "build"
-enforce_delivery_hook = true   # builder-toolkit Stop hook blocks finishing while the delivery contract is unmet
-
-[build.prepare]
-max_turns = 40
-max_budget_usd = 3.0
-timeout_minutes = 20
-
-[build.build]
-max_turns = 300
-max_budget_usd = 25.0
-timeout_minutes = 150
+model = "opus"                 # default builder subagent model: sonnet | opus | haiku | fable
+max_parallel = 5               # builder subagents started at once (each one is a full build)
 
 [qa]
-model = "sonnet"               # QA model — normally different from the builder model
-effort = ""
-max_parallel = 3
-run_calibration = true         # phase C: cross-technology calibration
-repair_attempts = 2            # resume the QA session to fix an invalid scorecard.json
+model = "sonnet"               # default QA model, normally different from the builder model
+max_parallel = 3               # QA evaluator subagents running at once
+run_calibration = true         # phase C: compare all scorecards side by side
+repair_attempts = 2            # times the workflow asks an evaluator to fix an invalid scorecard
 
-[qa.plan]
-max_turns = 100
-max_budget_usd = 8.0
-timeout_minutes = 45
-
-[qa.evaluate]
-max_turns = 250
-max_budget_usd = 15.0
-timeout_minutes = 120
-
-[qa.calibrate]
-max_turns = 40
-max_budget_usd = 4.0
-timeout_minutes = 20
+# Phase B0 runs every delivery's own scripts plus the shared harness, deterministically.
+[sandbox]
+mode = "auto"                  # auto | docker | local  (auto = docker if the image is usable, else local)
+image = "agentic-bench:latest" # build with `make image`
+network = "bridge"
+cpus = 4                       # per harness container
+memory = "8g"
+pass_env = []                  # host variables forwarded into harness containers
 
 [harness]
 setup_timeout_minutes = 20

@@ -16,14 +16,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from agentic_bench import config, sandbox  # noqa: E402
 from agentic_bench.config import load_config  # noqa: E402
 from agentic_bench.sandbox import (  # noqa: E402
-    DockerSandbox, LocalSandbox, doctor, open_sandbox, sandbox_notes,
+    DockerSandbox, LocalSandbox, doctor, environment_notes, open_sandbox, resolve_mode,
 )
 
-FAKE = Path(__file__).resolve().parent / "fake_claude.py"
 
 
 def _local_cfg(*extra: str) -> dict:
-    return load_config(overrides=['sandbox.mode="local"', "sandbox.local_allow_bypass=true", *extra])
+    return load_config(overrides=['sandbox.mode="local"', *extra])
 
 
 class LocalSandboxTest(unittest.TestCase):
@@ -54,7 +53,6 @@ class LocalSandboxTest(unittest.TestCase):
             self.assertEqual(sb.exec(["pwd"], cwd="sub").stdout.strip(), str(self.work / "sub"))
             self.assertEqual(sb.sh("echo $((1+2))").stdout.strip(), "3")
             self.assertEqual(sb.path(self.work / "a" / "b"), str(self.work / "a" / "b"))
-            self.assertEqual(sb.plugin_path("builder-toolkit"), str(config.PLUGINS_DIR / "builder-toolkit"))
         text = self.log.read_text(encoding="utf-8")
         self.assertIn("$ bash -c", text)
         self.assertIn("err", text)
@@ -153,34 +151,33 @@ class LocalSandboxTest(unittest.TestCase):
 
 class NotesAndDoctorTest(unittest.TestCase):
     def test_notes(self) -> None:
-        docker = sandbox_notes("docker")
-        for needle in ("Ubuntu 24.04", "agent", "sudo", "/work", "Network"):
-            self.assertIn(needle, docker)
-        local = sandbox_notes("local")
-        for needle in ("developer's machine", "current working directory", "sudo"):
-            self.assertIn(needle, local)
+        ws = Path("/x/runs/r/builds/go/workspace")
+        with mock.patch.object(sandbox, "in_container", return_value=True):
+            inside = environment_notes(ws)
+        for needle in ("Ubuntu 24.04", "agent", "sudo", str(ws), "in parallel"):
+            self.assertIn(needle, inside)
+        with mock.patch.object(sandbox, "in_container", return_value=False):
+            host = environment_notes(ws)
+        for needle in ("developer's machine", str(ws), "do not use sudo"):
+            self.assertIn(needle, host)
+
+    def test_resolve_mode(self) -> None:
+        self.assertEqual(resolve_mode(_local_cfg()), "local")
+        with mock.patch.object(sandbox, "docker_usable", return_value=False):
+            self.assertEqual(resolve_mode(load_config(overrides=['sandbox.mode="auto"'])), "local")
+        with mock.patch.object(sandbox, "docker_usable", return_value=True):
+            self.assertEqual(resolve_mode(load_config(overrides=['sandbox.mode="auto"'])), "docker")
         with self.assertRaises(ValueError):
-            sandbox_notes("vm")
+            resolve_mode(load_config(overrides=['sandbox.mode="vm"']))
 
     def test_doctor_local(self) -> None:
-        cfg = _local_cfg(f'claude.bin="{FAKE}"')
         with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "sk-secret-value"}):
-            checks = doctor(cfg, "local")
+            checks = doctor(_local_cfg())
         names = {n: (ok, d) for n, ok, d in checks}
-        self.assertTrue(names["claude CLI"][0], names["claude CLI"])
-        self.assertIn("fake", names["claude CLI"][1])
-        self.assertTrue(names["sandbox.local_allow_bypass"][0])
-        self.assertTrue(names["credentials"][0])
-        self.assertTrue(names["git on host"][0])
+        self.assertTrue(names["git"][0])
+        self.assertTrue(names["python"][0])
+        self.assertIn("local", names["harness sandbox"][1])
         self.assertNotIn("sk-secret-value", repr(checks))
-
-        refused = {n: ok for n, ok, _ in doctor(load_config(overrides=[
-            'sandbox.mode="local"', 'claude.bin="/nonexistent/claude"']), "local")}
-        self.assertFalse(refused["sandbox.local_allow_bypass"])
-        self.assertFalse(refused["claude CLI"])
-
-    def test_doctor_unknown_mode(self) -> None:
-        self.assertIn(("sandbox.mode", False), [(n, ok) for n, ok, _ in doctor(_local_cfg(), "vm")])
 
 
 def _docker_image_available(image: str) -> bool:
@@ -220,7 +217,6 @@ class DockerSandboxArgsTest(unittest.TestCase):
             self.assertEqual(sb.path(tmp), "/work")
             with self.assertRaises(ValueError):
                 sb.path(Path("/etc/passwd"))
-            self.assertEqual(sb.plugin_path("qa-toolkit"), "/opt/agentic-bench/plugins/qa-toolkit")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

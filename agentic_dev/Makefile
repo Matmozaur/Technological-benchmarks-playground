@@ -1,71 +1,57 @@
 # agentic_dev — benchmark technologies for fully autonomous one-shot development.
 #
-#   make image                                   # build the sandbox image (once)
-#   make doctor                                  # check docker, image, credentials, toolchains
-#   make run  SPEC=log-analyzer TECH="python go rust" MODEL=opus      # build phase (costs money)
-#   make qa   RUN=<run_id> QA_MODEL=sonnet       # QA phase, started separately (costs money)
-#   make report RUN=<run_id>                     # re-render the report
-#   make test                                    # unit + end-to-end tests with a fake claude (free)
+# The benchmark itself runs inside Claude Code: /bench-run and /bench-qa.
+# These targets only prepare the environment and run the free, deterministic parts.
 #
-# Extra config overrides: SET="build.build.max_budget_usd=10 qa.max_parallel=2"
-# Sandbox mode:           SANDBOX=local  (also needs SET="sandbox.local_allow_bypass=true")
+#   make image                    # build the polyglot image (toolchains + Claude Code)
+#   make shell                    # start Claude Code inside the image, repo mounted (recommended)
+#   make doctor                   # check python, harness sandbox and toolchains
+#   make test                     # unit + end-to-end tests of the helper and hooks (free)
+#   make status RUN=<run_id>      # state of a run
+#   make finalize RUN=<run_id>    # recompute scores.json and the report (free)
+#   make list                     # list runs
+#
+# Overrides: SET="qa.max_parallel=2 sandbox.mode=local"   CLAUDE_ARGS="--permission-mode auto"
 
 PY          ?= python3
 BENCH       := $(PY) -m agentic_bench
 IMAGE       ?= agentic-bench:latest
-SPEC        ?= smoke-wordfreq
-TECH        ?= python go
-PHASE       ?= all
+REPO        := $(abspath ..)
 SETFLAGS    := $(foreach s,$(SET),--set $(s))
-MODELFLAG   := $(if $(MODEL),--model $(MODEL),)
-QAMODELFLAG := $(if $(QA_MODEL),--model $(QA_MODEL),)
-SANDBOXFLAG := $(if $(SANDBOX),--sandbox $(SANDBOX),)
-TECHFLAG    := $(if $(TECHS),--tech $(TECHS),)
-SMOKEMODEL  := $(if $(MODEL),$(MODEL),haiku)
+CPUS        ?= 8
+MEMORY      ?= 16g
+CLAUDE_ARGS ?=
 
-.PHONY: help image doctor run build qa score report status list test smoke validate-plugins
+.PHONY: help image shell doctor test status finalize list
 
 help:
-	@sed -n '2,11p' Makefile | sed 's/^# \{0,1\}//'
+	@sed -n '2,14p' Makefile | sed 's/^# \{0,1\}//'
 
 image:
 	docker build -t $(IMAGE) --build-arg AGENT_UID=$(shell id -u) --build-arg AGENT_GID=$(shell id -g) \
 		-f docker/Dockerfile docker
 
+# Claude Code inside the image: every builder gets the same toolchains and may use sudo,
+# and nothing it does touches your machine outside the mounted repo. Credentials come from
+# CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token`) or ANTHROPIC_API_KEY in your environment.
+shell:
+	docker run --rm -it --init --cpus $(CPUS) --memory $(MEMORY) \
+		-v "$(REPO):/repo" -w /repo \
+		-e AGENTIC_BENCH_IN_IMAGE=1 -e CLAUDE_CODE_OAUTH_TOKEN -e ANTHROPIC_API_KEY \
+		-e HTTP_PROXY -e HTTPS_PROXY -e NO_PROXY \
+		$(IMAGE) claude $(CLAUDE_ARGS)
+
 doctor:
-	$(BENCH) doctor $(SANDBOXFLAG) $(SETFLAGS)
-
-run:
-	$(BENCH) run --spec $(SPEC) --tech $(TECH) $(MODELFLAG) $(SANDBOXFLAG) $(SETFLAGS)
-
-# Re-run builds of an existing run:  make build RUN=<id> [TECHS="go"] [SET=...]
-build:
-	$(BENCH) build $(RUN) $(TECHFLAG) $(MODELFLAG) $(SANDBOXFLAG) --force $(SETFLAGS)
-
-qa:
-	$(BENCH) qa $(RUN) $(QAMODELFLAG) $(TECHFLAG) --phase $(PHASE) $(SANDBOXFLAG) $(SETFLAGS)
-
-score:
-	$(BENCH) score $(RUN) $(SETFLAGS)
-
-report:
-	$(BENCH) report $(RUN) $(SETFLAGS)
-
-status:
-	$(BENCH) status $(RUN)
-
-list:
-	$(BENCH) list
+	$(BENCH) doctor $(SETFLAGS)
 
 test:
 	$(PY) -m unittest discover -s tests
 
-# Cheapest REAL end-to-end build (costs a little money): tiny spec, two languages, small budgets.
-smoke:
-	$(BENCH) run --spec smoke-wordfreq --tech python go --model $(SMOKEMODEL) $(SANDBOXFLAG) \
-		--set build.prepare.max_budget_usd=0.5 --set build.build.max_budget_usd=2 $(SETFLAGS)
+status:
+	$(BENCH) status $(RUN)
 
-validate-plugins:
-	claude plugin validate plugins/agentic-bench
-	claude plugin validate plugins/builder-toolkit
-	claude plugin validate plugins/qa-toolkit
+finalize:
+	$(BENCH) finalize $(RUN) $(SETFLAGS)
+
+list:
+	$(BENCH) list

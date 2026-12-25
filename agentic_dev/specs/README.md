@@ -10,7 +10,7 @@ The binding contracts are in [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md
 (§3.1 spec format, §5.1 delivery contract, §6 harness, §7 QA). This guide
 explains how to write a spec that works well against them. Start from
 [`_template/`](_template/), or let the operator plugin draft one with
-`/agentic-bench:new-spec`.
+`/bench-new-spec`.
 
 ## Available specs
 
@@ -282,7 +282,7 @@ python3 -c "from agentic_bench.spec import load_spec; s=load_spec('specs/<name>'
 grep -cE '^\s*[-*]\s+\*\*[A-Z]{2,4}-[0-9]' specs/<name>/SPEC.md
 
 # 3. Lint (interface completeness, vague wording, priority balance, assets, leakage)
-python3 plugins/agentic-bench/skills/new-spec/scripts/lint_spec.py specs/<name>
+python3 ../.claude/skills/bench-new-spec/scripts/lint_spec.py specs/<name>
 ```
 
 If `kind` prints `None`, the `- **kind**: \`cli\`` line is missing or
@@ -291,5 +291,5 @@ line has a duplicate ID, has no text after the ID, or sits inside a code fence
 (grep counts it, the parser ignores it). If requirements you expect are missing
 altogether, check for missing bold markers or a lower-case prefix. Also read
 the printed priorities: a misspelt priority such as `(must)` is not an error —
-the line silently becomes `MUST` with `(must)` as part of its text. Then ask the `agentic-bench:spec-reviewer` subagent for an independent
+the line silently becomes `MUST` with `(must)` as part of its text. Then ask the `bench-spec-reviewer` subagent for an independent
 review and apply its fixes.
