@@ -176,6 +176,10 @@ copies the workspace to `qa/<tech>/subject/` without VCS, dependency and build
 directories (the builder's `CLAUDE.md` becomes `CLAUDE.builder.md`), runs `build.sh`,
 then `test.sh`, and if the build passed, the shared acceptance suite and stress
 workload. Each step has a timeout from config and kills its process group.
+`--refresh-harness` first re-copies the QA-only `harness/` from `specs/<spec>/` into the
+run's frozen spec, to fix a harness bug after the builds; it is refused when `SPEC.md`
+changed (the builders' input must stay identical) and is recorded in `run.json`
+(`harness_refreshed`).
 `harness_results/summary.json`:
 
 ```json
@@ -257,7 +261,7 @@ and the valid scorecards into a flat list of metrics (§1 lists them). Each metr
 ```bash
 python3 -m agentic_bench init --spec <spec> --tech <tech>... [--model M] [--run-id ID]
 python3 -m agentic_bench record-build <run_id> <tech> [--status S] [--tokens N --tool-uses N --duration-ms N]
-python3 -m agentic_bench qa-prepare <run_id> [--model M] [--tech <tech>...]
+python3 -m agentic_bench qa-prepare <run_id> [--model M] [--tech <tech>...] [--refresh-harness]
 python3 -m agentic_bench qa-record <run_id> <tech> [--status S] [--tokens N --tool-uses N --duration-ms N]
 python3 -m agentic_bench finalize <run_id>
 python3 -m agentic_bench status <run_id> | list | doctor

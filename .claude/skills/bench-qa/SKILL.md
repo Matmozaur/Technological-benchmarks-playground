@@ -18,7 +18,10 @@ from `agentic_dev/` and print JSON; an `error` key means stop and report it.
 2. **Prepare** (deterministic, takes minutes; use a long Bash timeout):
    `cd agentic_dev && python3 -m agentic_bench qa-prepare <run_id> --model <model> [--tech <tech>...]`
    It rebuilds every delivery from a clean copy and runs the spec's shared test
-   suite and stress workload on it. Pass on any `warnings`.
+   suite and stress workload on it. Pass on any `warnings`. If a shared test turns
+   out to be wrong (it rejects a reasonable reading of SPEC.md), fix it in
+   `specs/<spec>/harness/`, tell the user, and rerun with `--refresh-harness` (refused
+   if SPEC.md changed) so every build is measured with the same fixed suite.
 3. **Start the evaluators.** For each technology call the Agent tool with
    `subagent_type: bench-qa-evaluator`, `model: <model>`, `description: qa <tech>`,
    `run_in_background: true`, and `prompt:` its `agent_prompt` **verbatim**.

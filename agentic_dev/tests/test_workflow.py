@@ -115,6 +115,19 @@ class WorkflowTest(unittest.TestCase):
                                                        "technologies": ["python", "go"], "reported": True})
         self.assertIn("error", self.cli("status", "nope", expect=2))
 
+    def test_refresh_harness(self) -> None:
+        self.cli("init", "--spec", "smoke-wordfreq", "--tech", "python", "--run-id", "r2")
+        frozen = self.tmp / "runs" / "r2" / "spec"
+        (frozen / "harness" / "stale.txt").write_text("old harness file")
+        layout = workflow._layout(cli.load_config(overrides=self.sets[1::2]), "r2")
+        note = workflow.refresh_harness(layout)
+        self.assertIn("SPEC.md unchanged", note)
+        self.assertFalse((frozen / "harness" / "stale.txt").exists())
+        self.assertEqual(len(json.loads((frozen.parent / "run.json").read_text())["harness_refreshed"]), 1)
+        (frozen / "SPEC.md").write_text("changed after the builds")
+        with self.assertRaises(workflow.WorkflowError):
+            workflow.refresh_harness(layout)
+
     def test_unknown_spec_and_duplicate_tech(self) -> None:
         self.assertIn("error", self.cli("init", "--spec", "nope", "--tech", "python", expect=2))
         self.assertIn("duplicate", self.cli("init", "--spec", "log-analyzer", "--tech", "go", "Go", expect=2)["error"])

@@ -8,7 +8,7 @@ disable-model-invocation: true
 # /bench-run: build one spec in every technology
 
 Arguments: `$ARGUMENTS` = `<spec> <tech>... [model=<sonnet|opus|haiku|fable>]`.
-Specs are the directories in `agentic_dev/specs/` (`smoke-wordfreq`, `log-analyzer`).
+Specs are the directories in `agentic_dev/specs/` (`smoke-wordfreq`, `log-analyzer`, `booking-service`, `meeting-rooms`).
 Default model: `build.model` in `agentic_dev/config.toml`.
 
 You orchestrate. You never write or read build code, and every technology gets

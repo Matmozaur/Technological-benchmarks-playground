@@ -13,6 +13,8 @@ in the scores, so write specs like contracts. Binding formats:
 | --- | --- | --- |
 | [`smoke-wordfreq`](smoke-wordfreq/SPEC.md) | 9 | tiny and cheap: checks the pipeline end to end |
 | [`log-analyzer`](log-analyzer/SPEC.md) | 7 | strict line parsing, aggregation, nearest-rank percentiles, exact text/JSON output, deterministic tie order, exit codes, 1M lines with bounded memory |
+| [`booking-service`](booking-service/SPEC.md) | 9 | HTTP/JSON backend: validation and error precedence, half-open interval overlaps, availability, `Idempotency-Key` replays, consistency under parallel requests, mixed read/write load |
+| [`meeting-rooms`](meeting-rooms/SPEC.md) | 8 | terse, ticket-style spec: crash-safe persistence, caching a slow, rate-limited, flaky upstream (ETag revalidation, stale-if-error, request coalescing), idempotency across restarts, concurrency, restart time |
 
 ## Layout
 

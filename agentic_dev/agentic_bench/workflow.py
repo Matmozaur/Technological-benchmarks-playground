@@ -39,10 +39,13 @@ def environment_notes() -> str:
     if in_image():
         return ("You run inside the disposable `agentic-bench` container as user `agent` with passwordless "
                 "`sudo`, so you may install system packages. Other builders run in parallel in the same "
-                "container: don't touch their directories or change global state they rely on.")
+                "container: don't touch their directories or change global state they rely on. Servers you "
+                "start for testing must use a free port from the OS, never a fixed one.")
     return ("You run on a developer's machine, in parallel with other agents. Use only the installed "
             "toolchains and per-user package caches; no sudo, no system-wide installs, no global config "
-            "changes. If a toolchain is missing, say so in README.md instead of working around it.")
+            "changes. If a toolchain is missing, say so in README.md instead of working around it. Servers "
+            "you start for testing must use a free port from the OS, never a fixed one, and you stop "
+            "every process you start.")
 
 
 def agent_prompt(workdir: Path, brief: Path) -> str:
@@ -161,14 +164,38 @@ def record_build(cfg: dict, run_id: str, tech: str, status: str = "completed", t
 
 
 # ---------------------------------------------------------------------------- QA
-def qa_prepare(cfg: dict, run_id: str, model: str | None = None, only: list[str] | None = None) -> dict:
+def refresh_harness(layout) -> str:
+    """Re-copy the QA-only harness/ of the run's spec from specs/ (to fix a harness bug after
+    the builds). Refused when SPEC.md changed: the builders' input must stay identical."""
+    run = layout.load_run()
+    name = run["spec"]["name"]
+    try:
+        current = load_spec(name)
+    except (FileNotFoundError, ValueError) as e:
+        raise WorkflowError(f"cannot refresh the harness: {e}") from e
+    frozen_md = (layout.spec_dir / "SPEC.md").read_bytes()
+    if (current.dir / "SPEC.md").read_bytes() != frozen_md:
+        raise WorkflowError(f"cannot refresh the harness: specs/{name}/SPEC.md changed since the builds; "
+                            "start a new run instead")
+    dest = layout.spec_dir / "harness"
+    shutil.rmtree(dest, ignore_errors=True)
+    shutil.copytree(current.dir / "harness", dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    when = util.now_iso()
+    layout.update_run(lambda d: d.setdefault("harness_refreshed", []).append(when))
+    return f"harness refreshed from specs/{name}/harness at {when} (SPEC.md unchanged)"
+
+
+def qa_prepare(cfg: dict, run_id: str, model: str | None = None, only: list[str] | None = None,
+               refresh: bool = False) -> dict:
     """Clean rebuild + shared harness for every technology (sequential, so perf numbers
-    never compete), then seed each evaluator's WORKDIR and BRIEF."""
+    never compete), then seed each evaluator's WORKDIR and BRIEF. ``refresh`` first
+    re-copies the QA-only harness from specs/ (see :func:`refresh_harness`)."""
     layout = _layout(cfg, run_id)
     techs = _techs(layout, only)
+    notes = [refresh_harness(layout)] if refresh else []
     run = layout.load_run()
     model = model or get(cfg, "qa.model", "sonnet")
-    warnings = []
+    warnings = list(notes)
     if model == run.get("build", {}).get("model"):
         warnings.append("QA model equals the builder model: expect some self-preference bias")
     layout.update_run(lambda d: d["qa"].update(model=model, started_at=util.now_iso()))

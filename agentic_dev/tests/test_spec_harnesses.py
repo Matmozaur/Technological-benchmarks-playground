@@ -249,5 +249,167 @@ class LogAnalyzerHarnessTest(unittest.TestCase):
         self.assertIn("NFR-1", doc["notes"])
 
 
+
+BOOKING_HARNESS = ROOT / "specs" / "booking-service" / "harness"
+BOOKING_REQUIREMENTS = {"FR-1", "FR-2", "FR-3", "FR-4", "FR-5", "FR-6", "IR-1", "IR-2"}
+BOOKING_MUTANTS = [
+    ("closed_intervals", "self.bookings[b][1] < end and start < self.bookings[b][2]",
+     "self.bookings[b][1] <= end and start <= self.bookings[b][2]",
+     {"conflict.back_to_back_allowed", "availability.fully_booked"}, {"conflict.overlap_rejected", "rooms.list_by_id"}),
+    ("check_then_insert_race", "            bid = self.next_booking\n",
+     "            STORE.lock.release(); __import__('time').sleep(0.002); STORE.lock.acquire()\n"
+     "            bid = self.next_booking\n",
+     {"concurrency.no_double_booking"}, {"conflict.overlap_rejected", "concurrency.unique_room_names"}),
+    ("lowest_id_conflict", "conflicting_id=min(clash)[1]", "conflicting_id=min(b for _, b in clash)",
+     {"conflict.earliest_conflicting_id"}, {"conflict.overlap_rejected"}),
+    ("replay_201", "                return 200, snapshot", "                return 201, snapshot",
+     {"idem.replay_returns_original", "concurrency.same_idempotency_key"}, {"idem.mismatch"}),
+    ("no_merge", "            cur = max(cur, e)\n", "            cur = max(cur, e)\n            free.append((cur, cur))\n",
+     {"availability.merged_and_sorted"}, {"availability.empty_room", "availability.errors"}),
+]
+
+
+class BookingServiceHarnessTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="test-booking-harness-"))
+        shutil.copytree(BOOKING_HARNESS, cls.tmp / "harness", ignore=IGNORE)
+        shutil.copytree(LIB, cls.tmp / "harness" / "harness_lib", ignore=IGNORE)
+        shutil.copytree(FIXTURES / "booking_ref", cls.tmp / "ref", ignore=IGNORE)
+        cls.env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "HARNESS_PERF_SCALE")}
+        cmds = {"ref": ["bash", "harness/run_acceptance.sh", "ref", "out_ref"],
+                "perf": ["bash", "harness/run_perf.sh", "ref", "out_perf"]}
+        for name, old, new, _, _ in BOOKING_MUTANTS:
+            shutil.copytree(cls.tmp / "ref", cls.tmp / name)
+            src = cls.tmp / name / "app.py"
+            text = src.read_text()
+            assert old in text, name
+            src.write_text(text.replace(old, new, 1))
+            cmds[name] = ["bash", "harness/run_acceptance.sh", name, f"out_{name}"]
+        procs = {n: subprocess.Popen(c, cwd=cls.tmp, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                     env=dict(cls.env, HARNESS_PERF_SCALE="0.02") if n == "perf" else cls.env)
+                 for n, c in cmds.items()}
+        cls.results = {}
+        for n, p in procs.items():
+            out, _ = p.communicate(timeout=600)
+            cls.results[n] = (p.returncode, out)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def _acceptance(self, name: str) -> dict:
+        rc, out = self.results[name]
+        self.assertIn(rc, (0, 1), out)
+        return json.loads((self.tmp / f"out_{name}" / "acceptance.json").read_text())
+
+    def test_reference_passes_everything(self):
+        doc = self._acceptance("ref")
+        self.assertGreaterEqual(doc["total"], 45)
+        bad = [(t["id"], t["message"][:300]) for t in doc["tests"] if t["status"] not in ("passed", "skipped")]
+        self.assertEqual(bad, [])
+        self.assertTrue(all(set(t["tags"]) <= VALID_TAGS and t["tags"] for t in doc["tests"]))
+        covered = {r for t in doc["tests"] for r in t["requirements"]}
+        self.assertTrue(BOOKING_REQUIREMENTS <= covered, BOOKING_REQUIREMENTS - covered)
+
+    def test_planted_bugs_are_caught(self):
+        for name, _, _, must_fail, must_pass in BOOKING_MUTANTS:
+            with self.subTest(name):
+                status = {t["id"]: t["status"] for t in self._acceptance(name)["tests"]}
+                self.assertEqual({i for i in must_fail if status.get(i) != "failed"}, set())
+                self.assertEqual({i for i in must_pass if status.get(i) != "passed"}, set())
+
+    def test_perf_small_scale(self):
+        rc, out = self.results["perf"]
+        self.assertEqual(rc, 0, out)
+        doc = json.loads((self.tmp / "out_perf" / "perf.json").read_text())
+        self.assertEqual({m["name"] for m in doc["metrics"]},
+                         {"startup_s", "write_rps", "mixed_rps", "mixed_p99_ms", "peak_rss_mb"})
+        for m in doc["metrics"]:
+            self.assertIsNotNone(m["value"], m)
+            self.assertFalse(m.get("error"), m)
+        self.assertIn("NFR-1", doc["notes"])
+
+
+
+MR_HARNESS = ROOT / "specs" / "meeting-rooms" / "harness"
+MR_REQUIREMENTS = {"FR-1", "FR-2", "FR-3", "FR-4", "FR-5", "FR-6", "IR-1"}
+MR_MUTANTS = [
+    ("buffered_journal", "        self.f.flush()\n        os.fsync(self.f.fileno())\n", "",
+     {"persist.crash_during_writes"}, {"persist.restart_keeps_bookings", "bookings.overlap"}),
+    ("no_etag", "            if self.etag and self.rooms is not None:", "            if False:",
+     {"cache.revalidates_with_etag"}, {"cache.fresh_data_not_refetched"}),
+    ("no_single_flight", "                if not self.fetching:", "                if True:",
+     {"cache.one_call_for_concurrent_misses"}, {"cache.stale_when_directory_errors"}),
+    ("no_stale", "                self.last_error = err\n", "                self.last_error = err\n                self.rooms = None\n",
+     {"cache.stale_when_directory_errors", "cache.stale_when_directory_down"}, {"cache.no_data_is_503"}),
+    ("keys_not_persisted", "                    if rec.get(\"key\"):", "                    if False:",
+     {"idem.survives_crash"}, {"idem.replay"}),
+]
+
+
+class MeetingRoomsHarnessTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="test-mr-harness-"))
+        shutil.copytree(MR_HARNESS, cls.tmp / "harness", ignore=IGNORE)
+        shutil.copytree(LIB, cls.tmp / "harness" / "harness_lib", ignore=IGNORE)
+        shutil.copytree(FIXTURES / "meetingrooms_ref", cls.tmp / "ref", ignore=IGNORE)
+        cls.env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "HARNESS_PERF_SCALE")}
+        cmds = {"ref": ["bash", "harness/run_acceptance.sh", "ref", "out_ref"],
+                "perf": ["bash", "harness/run_perf.sh", "ref", "out_perf"]}
+        for name, old, new, _, _ in MR_MUTANTS:
+            shutil.copytree(cls.tmp / "ref", cls.tmp / name)
+            src = cls.tmp / name / "app.py"
+            text = src.read_text()
+            assert old in text, name
+            src.write_text(text.replace(old, new, 1))
+            cmds[name] = ["bash", "harness/run_acceptance.sh", name, f"out_{name}"]
+        procs = {n: subprocess.Popen(c, cwd=cls.tmp, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                     env=dict(cls.env, HARNESS_PERF_SCALE="0.02") if n == "perf" else cls.env)
+                 for n, c in cmds.items()}
+        cls.results = {}
+        for n, p in procs.items():
+            out, _ = p.communicate(timeout=900)
+            cls.results[n] = (p.returncode, out)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def _acceptance(self, name: str) -> dict:
+        rc, out = self.results[name]
+        self.assertIn(rc, (0, 1), out)
+        return json.loads((self.tmp / f"out_{name}" / "acceptance.json").read_text())
+
+    def test_reference_passes_everything(self):
+        doc = self._acceptance("ref")
+        self.assertGreaterEqual(doc["total"], 35)
+        bad = [(t["id"], t["message"][:300]) for t in doc["tests"] if t["status"] not in ("passed", "skipped")]
+        self.assertEqual(bad, [])
+        self.assertTrue(all(set(t["tags"]) <= VALID_TAGS and t["tags"] for t in doc["tests"]))
+        covered = {r for t in doc["tests"] for r in t["requirements"]}
+        self.assertTrue(MR_REQUIREMENTS <= covered, MR_REQUIREMENTS - covered)
+
+    def test_planted_bugs_are_caught(self):
+        for name, _, _, must_fail, must_pass in MR_MUTANTS:
+            with self.subTest(name):
+                status = {t["id"]: t["status"] for t in self._acceptance(name)["tests"]}
+                self.assertEqual({i for i in must_fail if status.get(i) != "failed"}, set())
+                self.assertEqual({i for i in must_pass if status.get(i) != "passed"}, set())
+
+    def test_perf_small_scale(self):
+        rc, out = self.results["perf"]
+        self.assertEqual(rc, 0, out)
+        doc = json.loads((self.tmp / "out_perf" / "perf.json").read_text())
+        self.assertEqual({m["name"] for m in doc["metrics"]},
+                         {"startup_s", "write_rps", "mixed_rps", "mixed_p99_ms", "directory_calls", "recovery_s",
+                          "peak_rss_mb"})
+        for m in doc["metrics"]:
+            self.assertIsNotNone(m["value"], m)
+            self.assertFalse(m.get("error"), m)
+        self.assertIn("NFR-1", doc["notes"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,7 @@
+id = "csharp"
+label = "C# (.NET 10)"
+hints = """
+Implement it in C#. The .NET 10 SDK (dotnet) is on PATH. Third-party packages from
+NuGet are allowed.
+"""
+check = "dotnet --version"

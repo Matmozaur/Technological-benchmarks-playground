@@ -27,8 +27,9 @@ Shared harness results for this build:
    numbers; use them as evidence.
 2. **Attack it** (`bench-qa-testing` skill): invalid and malformed input,
    boundary values, odd encodings, huge and empty input, closed pipes, wrong
-   arguments. Look for crashes, hangs, wrong exit codes, silent wrong output.
-3. **Stress it** beyond the harness: larger inputs, scaling of time and memory.
+   arguments; for an HTTP service also malformed requests and parallel clients.
+   Look for crashes, hangs, wrong exit codes or status codes, silent wrong output.
+3. **Stress it** beyond the harness: larger inputs or more load, scaling of time and memory.
 4. **Review the code**: structure, readability, idiomatic use of
    {{TECH_LABEL}}, delivered tests (does `scripts/test.sh` really test?),
    security, and how easy a change would be. Check the README's claims.

@@ -37,7 +37,7 @@ contract, update ARCHITECTURE.md, the code and the tests in the same change.
 4. **Measure, don't judge, where possible.** Harness runs, usage numbers and the
    comparison belong to the helper. **No weights, no overall score, no ranking**:
    every metric is reported and compared on its own. Usage is recorded exactly as the completion notices report it.
-5. **Keep it small.** Two flows, two subagents, two specs, one report. Add a metric
+5. **Keep it small.** Two flows, two subagents, four specs, one report. Add a metric
    only if it tells technologies apart in a way that matters.
 6. **Stdlib only** in `agentic_bench/`, `harness_lib/`, hooks and skill scripts.
 7. **One failure never stops the others.** The helper always writes `build.json`

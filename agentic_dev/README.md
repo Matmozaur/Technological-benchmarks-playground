@@ -78,12 +78,14 @@ session. Try the tiny spec first:
 | --- | --- |
 | `smoke-wordfreq` | Tiny word counter: validates the pipeline cheaply |
 | `log-analyzer` | The main benchmark: strict parsing, aggregation, percentiles, exact text/JSON output, error handling, 1M-line inputs |
+| `booking-service` | An HTTP backend: meeting-room bookings with overlap rules, availability, idempotent retries, no double booking under parallel requests, mixed read/write load |
+| `meeting-rooms` | The hard HTTP backend, written like a real ticket (terse, some gaps): durable bookings that survive `kill -9`, caching a slow, rate-limited, flaky upstream directory (ETag, stale data, one call for concurrent misses), idempotent retries across restarts |
 
 A spec is `SPEC.md` (what builders get) plus `harness/` (the shared tests, QA
 only). See [specs/README.md](specs/README.md).
 
 Technologies with a profile ([technologies/](technologies/)): `python`,
-`typescript`, `javascript`, `go`, `rust`, `java`, `cpp`, `c`. A profile is a label,
+`typescript`, `javascript`, `go`, `rust`, `java`, `csharp`, `cpp`, `c`. A profile is a label,
 a one-line neutral hint and a `check` command. Any other name works generically
 (`zig`). Add a profile by copying one.
 

@@ -5,7 +5,7 @@
 #     -f docker/Dockerfile docker            # run from agentic_dev/
 #
 # Toolchains preinstalled: C/C++ (GCC, Clang, CMake), Python 3.12 (+ uv),
-# Node.js (+ TypeScript, tsx), Go, Rust (rustup), Java 21 (+ Maven, Gradle).
+# Node.js (+ TypeScript, tsx), Go, Rust (rustup), Java 21 (+ Maven, Gradle), .NET 10 SDK.
 # Builders may install more at run time (sudo works). See docker/README.md.
 
 # ---- pinned versions (override with --build-arg) ----------------------------
@@ -15,6 +15,7 @@ ARG GRADLE_VERSION=9.9.4
 ARG MAVEN_VERSION=3.9.16
 ARG UV_VERSION=0.14.0
 ARG RUST_TOOLCHAIN=stable
+ARG DOTNET_CHANNEL=10.0
 ARG CLAUDE_CODE_VERSION=latest
 ARG AGENT_UID=1000
 ARG AGENT_GID=1000
@@ -41,6 +42,9 @@ ENV DEBIAN_FRONTEND=noninteractive \
     DISABLE_AUTOUPDATER=1 \
     JAVA_HOME=/usr/lib/jvm/java-21 \
     RUSTUP_HOME=/usr/local/rustup \
+    DOTNET_ROOT=/usr/local/dotnet \
+    DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    DOTNET_NOLOGO=1 \
     PATH=/home/agent/.local/bin:/home/agent/.npm-global/bin:/home/agent/.cargo/bin:/home/agent/go/bin:/usr/local/cargo/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # ---- system packages: C/C++, Python, Java, CLI tools ------------------------
@@ -106,6 +110,15 @@ RUN curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSIO
  && mv "/opt/apache-maven-${MAVEN_VERSION}" /opt/maven \
  && ln -s /opt/maven/bin/mvn /usr/local/bin/mvn \
  && java -version && mvn --version
+
+# ---- .NET SDK (writable by the agent user, like RUSTUP_HOME) -------------------------
+ARG DOTNET_CHANNEL
+RUN curl -fsSL --retry 3 https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
+ && bash /tmp/dotnet-install.sh --channel "${DOTNET_CHANNEL}" --install-dir /usr/local/dotnet --no-path \
+ && rm /tmp/dotnet-install.sh \
+ && chmod -R a+w /usr/local/dotnet \
+ && ln -s /usr/local/dotnet/dotnet /usr/local/bin/dotnet \
+ && dotnet --version
 
 # ---- Claude Code CLI ---------------------------------------------------------------
 # "latest" is resolved when this layer is built; pass an explicit version

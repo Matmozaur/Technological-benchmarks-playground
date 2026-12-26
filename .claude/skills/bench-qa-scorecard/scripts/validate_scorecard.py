@@ -12,7 +12,7 @@ sys.path.insert(0, str(REPO / "agentic_dev"))
 sys.dont_write_bytecode = True
 
 from agentic_bench.scorecard import validate  # noqa: E402
-from agentic_bench.scoring import load_rubric  # noqa: E402
+from agentic_bench.compare import load_rubric  # noqa: E402
 
 
 def main() -> int:

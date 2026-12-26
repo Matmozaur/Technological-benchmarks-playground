@@ -47,6 +47,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("run_id")
     p.add_argument("--model")
     p.add_argument("--tech", nargs="+")
+    p.add_argument("--refresh-harness", action="store_true",
+                   help="re-copy the QA-only harness from specs/ first (refused if SPEC.md changed)")
     p = sub.add_parser("qa-record")
     p.add_argument("run_id")
     p.add_argument("tech")
@@ -70,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "record-build":
             out = w.record_build(cfg, args.run_id, args.tech, model=args.model, **usage())
         elif args.cmd == "qa-prepare":
-            out = w.qa_prepare(cfg, args.run_id, args.model, args.tech)
+            out = w.qa_prepare(cfg, args.run_id, args.model, args.tech, refresh=args.refresh_harness)
         elif args.cmd == "qa-record":
             out = w.qa_record(cfg, args.run_id, args.tech, **usage())
         elif args.cmd == "finalize":
