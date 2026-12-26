@@ -1,8 +1,8 @@
 """Technology profiles (docs/ARCHITECTURE.md §3.2).
 
 A technology is any string the user passes with `--tech`. When
-`technologies/<id>.toml` exists it supplies a label, neutral builder hints, an
-optional root setup script and a doctor check; otherwise a generic technology
+`technologies/<id>.toml` exists it supplies a label, neutral builder hints and
+a doctor check; otherwise a generic technology
 is synthesised (label = the argument, hints = "Implement it in <arg>.").
 """
 from __future__ import annotations
@@ -26,7 +26,6 @@ class Technology:
     id: str
     label: str
     hints: str
-    setup: str
     check: str
     has_profile: bool
 
@@ -47,7 +46,7 @@ def generic_technology(arg: str) -> Technology:
     label = arg.strip() or arg
     return Technology(
         id=tech_id(arg), label=label, hints=f"Implement it in {label}.",
-        setup="", check="", has_profile=False,
+        check="", has_profile=False,
     )
 
 
@@ -64,14 +63,13 @@ def load_profile(path: str | Path) -> Technology:
     if declared != stem_id:
         util.log(f"{path.name}: id {declared!r} differs from the file name; using {stem_id!r}",
                  prefix="technologies")
-    for key in ("label", "hints", "setup", "check"):
+    for key in ("label", "hints", "check"):
         if key in data and not isinstance(data[key], str):
             raise ValueError(f"{path}: {key!r} must be a string")
     return Technology(
         id=stem_id,
         label=str(data.get("label") or stem_id),
         hints=str(data.get("hints") or f"Implement it in {data.get('label') or stem_id}.").strip(),
-        setup=str(data.get("setup") or "").strip(),
         check=str(data.get("check") or "").strip(),
         has_profile=True,
     )

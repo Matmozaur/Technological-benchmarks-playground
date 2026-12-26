@@ -206,7 +206,7 @@ def _writer(pipe, data: bytes) -> None:
 
 # --------------------------------------------------------------------- subject
 class Subject:
-    """A delivered workspace (already built). See ARCHITECTURE.md §5.1 / §6.1."""
+    """A delivered workspace (already built). See ARCHITECTURE.md §6.1."""
 
     def __init__(self, subject_dir: str | os.PathLike, kind: str | None = None):
         self.dir = Path(subject_dir).resolve()

@@ -1,6 +1,6 @@
 """agentic_bench — benchmark technologies for fully autonomous, one-shot agentic development.
 
-See docs/ARCHITECTURE.md for the contracts between the orchestrator, prompts,
-plugins, harness library and specs.
+The deterministic helper behind the /bench-run and /bench-qa Claude Code workflows.
+See docs/ARCHITECTURE.md.
 """
 __version__ = "0.1.0"

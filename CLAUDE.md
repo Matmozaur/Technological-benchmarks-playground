@@ -39,20 +39,17 @@ working inside it.
   * core_language: `core-bench-run`, `core-bench-verify`, `core-bench-add-language`,
     `core-bench-add-task`; repo: `new-benchmark-suite`.
   * agentic_dev workflow (user-invoked): `/bench-run`, `/bench-qa`; plus
-    `/bench-results`, `/bench-new-spec`, `/bench-add-technology`.
+    `/bench-results`, `/bench-new-spec`.
   * agentic_dev toolkits, preloaded into the benchmark subagents (not for
     interactive use): `bench-builder-*` and `bench-qa-*`.
 * **Agents** (`.claude/agents/`): `benchmark-fairness-reviewer` (algorithmic
   equivalence, flag parity, measurement bias); the agentic_dev subagents
-  `bench-builder`, `bench-qa-planner`, `bench-qa-evaluator`, `bench-qa-calibrator`,
-  the QA specialists `bench-qa-*` and `bench-spec-reviewer`. The `bench-*`
-  agents are started only by the workflow skills.
+  `bench-builder` and `bench-qa-evaluator`, started only by the workflow skills.
 * **MCP server** `bench-results` (`.mcp.json` → `tools/bench_mcp/server.py`,
   zero dependencies) exposes read-only access to core_language results and
   agentic_dev runs, scores and scorecards.
-* **Hooks**: `protect_results.py` (rule 2, project-wide); `bench_guard.py` and
-  `bench_delivery_gate.py` (agent-scoped, declared in the `bench-*` agents'
-  frontmatter: information barriers and the builder stop gate).
+* **Hooks**: `protect_results.py` (rule 2, project-wide); `bench_guard.py`
+  (agent-scoped, declared in the `bench-*` agents' frontmatter: information barriers).
 
 ## Common commands
 
@@ -62,9 +59,9 @@ cd core_language && make build && make loop LANGS="c rust go"
 python3 core_language/bench/verify_checksums.py --build      # all languages agree?
 
 # agentic_dev (from agentic_dev/; the benchmark itself runs in Claude Code: /bench-run, /bench-qa)
-make test                                   # helper, hooks and harness tests, no model calls
+make test                                   # helper, hooks, spec harnesses, end to end; no model calls
 make shell                                  # Claude Code inside the agentic-bench image
-python3 -m agentic_bench doctor             # harness sandbox, toolchains
+python3 -m agentic_bench doctor             # python, git, toolchains
 python3 -m agentic_bench list | status <run_id> | finalize <run_id>
 
 # repo tooling
@@ -77,7 +74,7 @@ python3 -m unittest tools/bench_mcp/test_server.py
   layout: README, CLAUDE.md, config, Dockerfile + compose, Makefile, runner
   writing `results/summary.json`. Then register the suite in the table above and in README.md.
 * New language for core_language: use the `core-bench-add-language` skill.
-* New technology / spec for agentic_dev: `/bench-add-technology`, `/bench-new-spec`.
+* New spec for agentic_dev: `/bench-new-spec`; new technology: copy a `agentic_dev/technologies/*.toml`.
 
 ## Conventions
 

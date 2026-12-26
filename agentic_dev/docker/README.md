@@ -1,18 +1,11 @@
 # agentic-bench image
 
 `agentic-bench:latest` holds every toolchain the technology profiles need, plus
-Claude Code. It is used in two ways (see `docs/ARCHITECTURE.md`):
-
-1. **As the place Claude Code runs (recommended).** `make shell` starts Claude
-   Code inside the image with the repository mounted at `/repo`. Every builder
-   subagent then gets the same toolchains and passwordless `sudo`, and nothing it
-   does reaches your machine outside the mounted repository. Inside the image the
-   harness runs locally (no Docker in Docker).
-2. **As the clean-rebuild sandbox of phase B0.** When Claude Code runs on the host
-   and the image exists, `python3 -m agentic_bench harness` starts one fresh
-   container per technology (`docker run -d … sleep infinity`, the QA work dir
-   bind-mounted at `/work`, commands via `docker exec`), so every delivery is
-   rebuilt from scratch with its own scripts.
+Claude Code. `make shell` starts Claude Code inside it with the repository mounted
+at `/repo`. Every builder subagent then gets the same toolchains and passwordless
+`sudo`, and nothing it does reaches your machine outside the mounted repository.
+The QA clean rebuild runs in the same environment, so a build that works there works
+for QA.
 
 ## Build
 
@@ -29,7 +22,7 @@ connection. The image is about 4.3 GB on disk (1.2 GB compressed).
 
 `AGENT_UID` / `AGENT_GID` (default 1000/1000) set the ids of the container user
 `agent`. Match them to your host user so that files the agents write into the
-bind-mounted `/work` belong to you on the host. The stock `ubuntu` user (uid 1000)
+mounted repository belong to you on the host. The stock `ubuntu` user (uid 1000)
 is removed. If the gid already exists in the image, that group is reused.
 
 Other build args, all pinned at the top of the Dockerfile:
@@ -63,39 +56,20 @@ should be updated together with these args.
 | Agent       | Claude Code CLI (`claude`, npm global install, on PATH for every user). Auto-updates are disabled (`DISABLE_AUTOUPDATER=1`) |
 | Tools       | git (system identity `agentic-bench`, `safe.directory=*`), curl, wget, jq, ripgrep, sqlite3, zip/unzip, xz-utils, procps, psmisc, `/usr/bin/time`, iproute2, netcat-openbsd, less, file, hyperfine, coreutils (`timeout`) |
 
-**Not preinstalled:** .NET and Kotlin. The `csharp` and `kotlin` technology
-profiles install them in their `setup` (run as root at the start of every build
-and QA job): the .NET 10 SDK (current LTS; .NET 8 left support in November 2026)
-goes to `/usr/local/dotnet`, made world-writable like `RUSTUP_HOME`
-(`DOTNET_ROOT` is already set in the image), and the Kotlin compiler goes to
-`/opt/kotlinc`. Both are symlinked into `/usr/local/bin`. Each job downloads
-roughly 100 to 250 MB for this, which took about 3 s (Kotlin) and 12 s (.NET) on
-a fast connection.
+Builders may install anything else they need at run time (`sudo apt-get …`); that
+time and those tokens count toward their cost, the same for every technology.
 
 Environment: `LANG=C.UTF-8`, `PYTHONUNBUFFERED=1`, `DISABLE_AUTOUPDATER=1`,
-`DOTNET_CLI_TELEMETRY_OPTOUT=1`, `DOTNET_NOLOGO=1`, and npm/pip update notices are
-off. `HOME` is not set in the image, so Docker derives it per user and root jobs
-(`docker exec -u root`) use `/root` without writing root-owned files into the
-agent's home. `sudo` keeps `PATH` (via `secure_path`), `JAVA_HOME`,
-`RUSTUP_HOME`, `DOTNET_ROOT` and the proxy variables.
+and npm/pip update notices are off. `sudo` keeps `PATH` (via `secure_path`),
+`JAVA_HOME`, `RUSTUP_HOME` and the proxy variables.
 
 ## Adding a toolchain
 
-1. **Per technology (preferred for big or rarely used toolchains):** put an
-   idempotent install script in the profile's `setup` (see
-   `technologies/kotlin.toml`). It runs as root in every fresh container before
-   the build and before QA. Install into a system location and symlink into
-   `/usr/local/bin`, and print the version in `check`. Nothing in the image needs
-   to change.
-2. **In the image (for toolchains several technologies share, or to save the
-   per-job download):** add an apt package to the first `RUN`, or a new pinned
-   `ARG` and `RUN` layer next to the Go/Rust ones. Keep package caches writable
-   by `agent` (a home-relative default, or a world-writable system directory as
-   for `RUSTUP_HOME`), add any `bin` directory to `PATH` and to `secure_path` in
-   the sudoers line, and rebuild. Because profile `setup` scripts skip work that
-   is already done, baking a toolchain into the image only makes them faster.
-
-Then run `python3 -m agentic_bench doctor` to execute every profile's `check`.
+Add an apt package to the first `RUN`, or a new pinned `ARG` and `RUN` layer next to
+the Go/Rust ones. Keep package caches writable by `agent`, add any `bin` directory
+to `PATH` and to `secure_path` in the sudoers line, and rebuild. Add a
+`technologies/<id>.toml` profile with a `check` command, then run
+`python3 -m agentic_bench doctor`.
 
 ## Authentication
 
@@ -110,8 +84,6 @@ If both are set, the API key wins. Unset it on the host if you mean to use the
 subscription token. Nothing from your host `~/.claude` is mounted, so your
 personal settings, plugins and MCP servers stay out of the benchmark; the
 repository's own `.claude/` (skills, agents, hooks) is what Claude Code loads.
-Harness containers (phase B0) get no credentials at all: they only build and
-run the deliveries.
 
 ## Security note
 

@@ -23,9 +23,9 @@ class TechnologiesTest(unittest.TestCase):
         self.dir = Path(tempfile.mkdtemp(prefix="abench-tech-"))
         (self.dir / "python.toml").write_text(
             'id = "python"\nlabel = "Python 3.12"\nhints = """\nPython is on PATH.\n"""\n'
-            'setup = ""\ncheck = "python3 --version"\n', encoding="utf-8")
+            'check = "python3 --version"\n', encoding="utf-8")
         (self.dir / "cpp.toml").write_text(
-            'id = "cpp"\nlabel = "C++20"\nhints = "Use CMake."\nsetup = "apt-get install -y g++"\n'
+            'id = "cpp"\nlabel = "C++20"\nhints = "Use CMake."\n'
             'check = "g++ --version"\n', encoding="utf-8")
         self.patch = mock.patch.object(technologies, "TECHNOLOGIES_DIR", self.dir)
         self.patch.start()
@@ -44,7 +44,7 @@ class TechnologiesTest(unittest.TestCase):
     def test_case_and_symbols(self) -> None:
         self.assertEqual(resolve_technology("PYTHON").id, "python")
         t = resolve_technology("C++")
-        self.assertEqual((t.id, t.has_profile, t.setup), ("cpp", True, "apt-get install -y g++"))
+        self.assertEqual((t.id, t.has_profile), ("cpp", True))
         self.assertEqual(tech_id("C#"), "csharp")
         self.assertEqual(tech_id("F#"), "fsharp")
         self.assertEqual(tech_id("C"), "c")
@@ -55,7 +55,7 @@ class TechnologiesTest(unittest.TestCase):
         t = resolve_technology("Zig 0.13")
         self.assertEqual((t.id, t.label, t.has_profile), ("zig-0.13", "Zig 0.13", False))
         self.assertEqual(t.hints, "Implement it in Zig 0.13.")
-        self.assertEqual((t.setup, t.check), ("", ""))
+        self.assertEqual(t.check, "")
         with self.assertRaises(ValueError):
             resolve_technology("  ")
 

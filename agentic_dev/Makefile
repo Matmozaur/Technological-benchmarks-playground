@@ -5,13 +5,13 @@
 #
 #   make image                    # build the polyglot image (toolchains + Claude Code)
 #   make shell                    # start Claude Code inside the image, repo mounted (recommended)
-#   make doctor                   # check python, harness sandbox and toolchains
-#   make test                     # unit + end-to-end tests of the helper and hooks (free)
+#   make doctor                   # check python, git and the toolchains
+#   make test                     # helper, hooks, spec harnesses, end to end (free)
 #   make status RUN=<run_id>      # state of a run
 #   make finalize RUN=<run_id>    # recompute scores.json and the report (free)
 #   make list                     # list runs
 #
-# Overrides: SET="qa.max_parallel=2 sandbox.mode=local"   CLAUDE_ARGS="--permission-mode auto"
+# Overrides: SET="harness.perf_scale=0.1"   CLAUDE_ARGS="--permission-mode auto"
 
 PY          ?= python3
 BENCH       := $(PY) -m agentic_bench
@@ -42,7 +42,7 @@ shell:
 		$(IMAGE) claude $(CLAUDE_ARGS)
 
 doctor:
-	$(BENCH) doctor $(SETFLAGS)
+	$(BENCH) $(SETFLAGS) doctor
 
 test:
 	$(PY) -m unittest discover -s tests
@@ -51,7 +51,7 @@ status:
 	$(BENCH) status $(RUN)
 
 finalize:
-	$(BENCH) finalize $(RUN) $(SETFLAGS)
+	$(BENCH) $(SETFLAGS) finalize $(RUN)
 
 list:
 	$(BENCH) list

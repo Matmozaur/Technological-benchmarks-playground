@@ -38,11 +38,11 @@ from harness_lib import Subject
 subject = Subject(subject_dir, kind=None)
 ```
 
-* Reads `delivery.json`; a missing or invalid file is tolerated (`subject.delivery_error`
-  says why). `subject.kind` = delivery `kind` if it is `cli`/`http`, else the `kind`
-  argument, else `"cli"`. `subject.run_script` = delivery `run` (falls back to
-  `scripts/run.sh`). `subject.port_env` (default `PORT`), `subject.healthcheck_path`
-  (default `/health`; `None` when delivery.json sets it to null → TCP readiness).
+* The program is always `scripts/run.sh` (the delivery contract). An optional
+  `delivery.json` in the subject only matters for HTTP subjects: it can set `kind`
+  and `http.port_env` / `http.healthcheck_path` (defaults `PORT`, `/health`; a null
+  healthcheck means TCP readiness). Missing or invalid is fine (`subject.delivery_error`
+  says why). `subject.kind` = delivery `kind`, else the `kind` argument, else `"cli"`.
 * `subject.delivery` is the parsed dict, `subject.dir` the resolved path.
 
 ### `subject.run(args=None, stdin=None, timeout=30, env=None, cwd=None, max_output=128 MiB) → RunResult`

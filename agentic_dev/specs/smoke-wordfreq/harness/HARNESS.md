@@ -3,7 +3,7 @@
 Black-box, technology-agnostic harness for `specs/smoke-wordfreq/SPEC.md`, built on
 `harness_lib` (ARCHITECTURE.md §6). It reaches the subject only through
 `scripts/run.sh` (arguments, stdin, stdout, stderr, exit code) and never modifies it.
-It was written from SPEC.md and qa_notes.md alone.
+It was written from SPEC.md alone, never from an implementation.
 
 ```bash
 bash run_acceptance.sh <subject_dir> <out_dir>   # -> acceptance.json, acceptance.log

@@ -5,5 +5,4 @@ Implement it in C++ (C++20). GCC 13 (g++), Clang 18 (clang++), CMake, Make, Ninj
 and pkg-config are on PATH. Third-party libraries are allowed (Ubuntu packages via
 sudo apt-get, or fetched/vendored sources).
 """
-setup = ""
 check = "g++ --version && clang++ --version && cmake --version"

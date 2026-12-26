@@ -24,27 +24,20 @@ SERVER = HERE / "server.py"
 REAL_RUBRIC = HERE.parent.parent / "agentic_dev" / "rubric" / "rubric.toml"
 
 FALLBACK_RUBRIC = """
-version = "1.0"
-default_profile = "agentic_fit"
-[objective]
+version = "2.0"
 points_per_doubling = 2.5
 [[category]]
-id = "functional_correctness"
-name = "Functional correctness"
-source = "blend"
-objective_weight = 0.6
-summary = "Correct behaviour."
+id = "correctness"
+name = "Correctness"
+weight = 35
+measured = 0.7
+summary = "Does it do what the spec says?"
 [[category]]
-id = "token_cost"
-name = "Token cost"
-source = "objective"
-summary = "Spend."
-[profiles.agentic_fit]
-functional_correctness = 14
-token_cost = 8
-[profiles.cost_sensitive]
-functional_correctness = 15
-token_cost = 25
+id = "cost"
+name = "Agent cost"
+weight = 15
+measured = 1.0
+summary = "Builder tokens."
 """
 
 RUN1 = "20261224-101500-wordfreq"
@@ -57,62 +50,39 @@ def write_json(path: Path, data) -> None:
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
-def build_json(tech, cost, turns, status="succeeded", problems=()):
-    return {"schema_version": "1.0", "technology": tech, "status": status,
-            "delivery_valid": not problems, "delivery_problems": list(problems),
-            "workspace": "/x", "model": "opus", "sandbox": "docker",
-            "phases": [{"name": "prepare", "subtype": "success", "num_turns": 3,
-                        "total_cost_usd": 0.5, "wall_clock_s": 30.0, "is_error": False},
-                       {"name": "build", "subtype": "success", "num_turns": turns - 3,
-                        "total_cost_usd": cost - 0.5, "wall_clock_s": 300.0, "is_error": False}],
-            "totals": {"wall_clock_s": 330.0, "duration_api_ms": 1000, "num_turns": turns,
-                       "total_cost_usd": cost, "input_tokens": 10, "output_tokens": 20,
-                       "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0,
-                       "tool_calls": 40, "tool_errors": 2, "tool_results": 40},
+def build_json(tech, tokens, status="succeeded", problems=()):
+    return {"technology": tech, "status": status, "agent_status": "completed", "model": "opus",
+            "delivery_valid": not problems, "delivery_problems": list(problems), "workspace": "/x",
+            "totals": {"total_tokens": tokens, "tool_calls": 40, "wall_clock_s": 330.0},
             "artifacts": {"files": 10, "loc_total": 500, "loc_by_ext": {".py": 500}, "test_files": 2},
-            "extensions": {"skills_added": ["skill:x"], "agents_added": [], "mcp_servers": [],
-                           "plugins_enabled": []}}
+            "extensions": {"skills": ["fixtures"], "agents": [], "logged": True}}
 
 
 def scorecard(tech):
     return {
-        "schema_version": "1.0", "technology": tech,
-        "summary": f"{tech} build is solid but slow on large input.",
-        "requirements": [{"id": "FR-1", "status": "pass", "evidence": "harness"},
-                         {"id": "FR-2", "status": "partial", "evidence": "unicode folding missing"}],
-        "tests_performed": [{"name": "empty stdin", "kind": "invalid_input", "result": "pass", "details": ""},
-                            {"name": "1GB input", "kind": "stress", "result": "fail", "details": "OOM"}],
+        "technology": tech, "summary": f"{tech} build is solid but slow on large input.",
+        "scores": {"correctness": {"score": 8.0, "justification": "most tests pass"},
+                   "robustness": {"score": 5.0, "justification": "OOM on 1 GB"},
+                   "performance": {"score": 6.0, "justification": "slow"},
+                   "design": {"score": 7.0, "justification": "clear module split"}},
         "issues": [{"severity": "major", "category": "robustness", "title": "OOM on 1GB input",
-                    "details": "reads all into memory", "evidence": "evidence/oom.log"},
-                   {"severity": "minor", "category": "code_quality", "title": "dead helper",
-                    "details": "", "evidence": ""},
-                   {"severity": "critical", "category": "security", "title": "path traversal",
-                    "details": "", "evidence": "evidence/trav.txt"}],
-        "harness_disputes": [{"test_id": "cli.unicode", "reason": "spec does not require NFC"}],
-        "extensibility_probe": {"attempted": True, "succeeded": True, "summary": "added --top flag",
-                                "difficulty": "easy"},
-        "scores": {"functional_correctness": {"score": 8.0, "confidence": "high",
-                                              "justification": "most tests pass", "evidence": []}},
-        "strengths": ["clear module split"], "weaknesses": ["memory use"],
+                    "evidence": "evidence/oom.log"},
+                   {"severity": "minor", "category": "design", "title": "dead helper", "evidence": "util.py:3"},
+                   {"severity": "critical", "category": "robustness", "title": "path traversal",
+                    "evidence": "evidence/trav.txt"}],
     }
 
 
-def scores_json(run_id, overall, calibrated=True):
-    techs = {}
+def scores_json(run_id, overall):
     ranking = sorted(overall, key=lambda t: -overall[t])
-    for t, v in overall.items():
-        techs[t] = {"categories": {
-            "functional_correctness": {"score": v, "objective": v, "qa": v, "calibration_delta": 0.0},
-            "token_cost": {"score": 10 - v / 2, "objective": 10 - v / 2, "qa": None}},
-            "overall": {"agentic_fit": v, "cost_sensitive": v - 1},
-            "rank": ranking.index(t) + 1}
-    return {"schema_version": "1.0", "run_id": run_id, "calibrated": calibrated,
-            "default_profile": "agentic_fit",
-            "categories": [{"id": "functional_correctness", "name": "Functional correctness", "source": "blend"},
-                           {"id": "token_cost", "name": "Token cost", "source": "objective"}],
-            "profiles": {"agentic_fit": {"functional_correctness": 14, "token_cost": 8},
-                         "cost_sensitive": {"functional_correctness": 15, "token_cost": 25}},
-            "technologies": techs, "ranking": ranking, "warnings": ["single QA model"]}
+    techs = {t: {"overall": v, "categories": {
+        "correctness": {"score": v, "measured": v, "qa": v},
+        "cost": {"score": 10 - v / 2, "measured": 10 - v / 2, "qa": None}}, "facts": {}}
+        for t, v in overall.items()}
+    return {"schema_version": "2.0", "run_id": run_id, "weights": {"correctness": 35, "cost": 15},
+            "names": {"correctness": "Correctness", "cost": "Agent cost"},
+            "ranking": [{"technology": t, "overall": overall[t]} for t in ranking],
+            "technologies": techs, "warnings": ["single QA model"]}
 
 
 def make_fake_repo(root: Path) -> None:
@@ -152,17 +122,17 @@ def make_fake_repo(root: Path) -> None:
             "spec": {"name": "smoke-wordfreq", "source": "/x", "requirements": []},
             "technologies": [{"id": "python", "label": "Python", "has_profile": True},
                              {"id": "go", "label": "Go", "has_profile": True}],
-            "build": {"model": model, "sandbox": "docker", "status": {"python": "succeeded", "go": "succeeded"}},
-            "qa": {"model": "sonnet", "sandbox": "docker",
-                   "status": {"plan": "succeeded", "python": "succeeded", "go": "succeeded"}}})
-        write_json(run / "builds" / "python" / "build.json", build_json("python", 3.0, 50))
+            "build": {"model": model, "status": {"python": "succeeded", "go": "failed"}},
+            "qa": {"model": "sonnet", "status": {"python": "succeeded", "go": "succeeded"}}})
+        write_json(run / "builds" / "python" / "build.json", build_json("python", 300000))
         write_json(run / "builds" / "go" / "build.json",
-                   build_json("go", 4.5, 70, status="failed", problems=["README.md missing"]))
+                   build_json("go", 450000, status="failed", problems=["README.md is missing or empty"]))
         for tech in ("python", "go"):
             write_json(run / "qa" / tech / "scorecard.json", scorecard(tech))
-            write_json(run / "qa" / tech / "session.json", {"total_cost_usd": 1.25, "num_turns": 30})
+            write_json(run / "qa" / tech / "qa.json", {"scorecard_valid": True, "totals": {"total_tokens": 90000}})
             write_json(run / "qa" / tech / "harness_results" / "summary.json",
-                       {"acceptance": {"ran": True, "exit_code": 0, "total": 40, "passed": 35,
+                       {"build": {"ran": True, "exit_code": 0},
+                        "acceptance": {"ran": True, "exit_code": 0, "total": 40, "passed": 35,
                                        "failed": 4, "errored": 1, "skipped": 0}})
         write_json(run / "scores.json", scores_json(run_id, overall))
     # A run that only just started: run.json, nothing else. And junk that is not a run.
@@ -360,48 +330,46 @@ class ToolTests(ServerTestBase):
         self.assertEqual(r1["technologies"], ["python", "go"])
         self.assertEqual((r1["builder_model"], r1["qa_model"]), ("opus", "sonnet"))
         self.assertTrue(r1["has_scores"])
-        self.assertEqual(r1["ranking"], ["go", "python"])
+        self.assertEqual([e["technology"] for e in r1["ranking"]], ["go", "python"])
         partial = data["runs"][0]
         self.assertFalse(partial["has_scores"])
         self.assertIsNone(partial["qa_model"])
+        self.assertIn("not scored", text)
 
     def test_agentic_run_status(self):
         text, data = self.tool("agentic_run_status", {"run_id": RUN1})
-        go = data["technologies"]["go"]
+        go = next(t for t in data["technologies"] if t["technology"] == "go")
         self.assertEqual(go["build_status"], "failed")
         self.assertFalse(go["delivery_valid"])
-        self.assertEqual(go["totals"]["num_turns"], 70)
-        self.assertEqual(go["qa"]["acceptance"]["passed"], 35)
-        self.assertTrue(go["qa"]["scorecard"])
-        self.assertAlmostEqual(data["build_totals"]["total_cost_usd"], 7.5)
-        self.assertIn("README.md missing", text)
+        self.assertEqual(go["tokens"], 450000)
+        self.assertEqual(go["acceptance"], "35/40")
+        self.assertTrue(go["clean_rebuild"])
+        self.assertTrue(go["scorecard_valid"])
+        self.assertIn("README.md is missing", text)
+        self.assertIn("fixtures", text)
 
     def test_agentic_run_status_partial_and_missing(self):
         _, data = self.tool("agentic_run_status", {"run_id": RUN_PARTIAL})
-        self.assertFalse(data["technologies"]["rust"]["build_json"])
-        self.assertEqual(data["technologies"]["rust"]["build_status"], "running")
+        rust = data["technologies"][0]
+        self.assertIsNone(rust["build_status"])
+        self.assertIsNone(rust["acceptance"])
         text, _ = self.tool("agentic_run_status", {"run_id": "20000101-000000-nope"}, expect_error=True)
         self.assertIn("not found", text)
 
     def test_agentic_scores(self):
         text, data = self.tool("agentic_scores", {"run_id": RUN1})
-        self.assertEqual(data["profile"], "agentic_fit")
-        self.assertEqual([r["technology"] for r in data["leaderboard"]], ["go", "python"])
-        self.assertEqual(data["matrix"]["go"]["functional_correctness"], 8.1)
-        self.assertIn("Category matrix", text)
-        _, data = self.tool("agentic_scores", {"run_id": RUN1, "profile": "cost_sensitive"})
-        self.assertAlmostEqual(data["leaderboard"][0]["overall"], 7.1)
-        self.tool("agentic_scores", {"run_id": RUN1, "profile": "nope"}, expect_error=True)
+        self.assertEqual([r["technology"] for r in data["ranking"]], ["go", "python"])
+        self.assertEqual(data["technologies"]["go"]["categories"]["correctness"]["score"], 8.1)
+        self.assertIn("Correctness 35", text)
+        self.assertIn("single QA model", text)
         text, _ = self.tool("agentic_scores", {"run_id": RUN_PARTIAL}, expect_error=True)
         self.assertIn("no scores", text)
 
     def test_agentic_scorecard(self):
         text, data = self.tool("agentic_scorecard", {"run_id": RUN1, "technology": "python"})
-        self.assertEqual(data["issue_counts"], {"critical": 1, "major": 1, "minor": 1, "info": 0})
-        self.assertEqual(data["strengths"], ["clear module split"])
-        self.assertEqual(data["scores"]["functional_correctness"]["score"], 8.0)
-        self.assertEqual([r["id"] for r in data["requirements_not_passing"]], ["FR-2"])
-        self.assertEqual(data["harness_acceptance"]["total"], 40)
+        self.assertEqual(data["scorecard"]["scores"]["correctness"]["score"], 8.0)
+        self.assertEqual(data["harness"]["acceptance"]["total"], 40)
+        self.assertIn("35/40 passed", text)
         self.assertLess(text.index("[critical]"), text.index("[major]"))
         self.assertLess(text.index("[major]"), text.index("[minor]"))
         text, _ = self.tool("agentic_scorecard", {"run_id": RUN1, "technology": "rust"}, expect_error=True)
@@ -409,12 +377,12 @@ class ToolTests(ServerTestBase):
 
     def test_agentic_compare_runs(self):
         text, data = self.tool("agentic_compare_runs", {"run_ids": [RUN1, RUN2, RUN_PARTIAL]})
-        self.assertEqual(data["overall_matrix"]["go"], {RUN1: 8.1, RUN2: 7.0, RUN_PARTIAL: None})
-        self.assertEqual(data["runs"][0]["build_cost_usd"]["python"], 3.0)
-        self.assertIn("Not scored yet", text)
-        self.assertIn("opus/sonnet", text)
-        _, data = self.tool("agentic_compare_runs", {"run_ids": [RUN1], "profile": "cost_sensitive"})
-        self.assertAlmostEqual(data["overall_matrix"]["python"][RUN1], 6.5)
+        by_run = {e["run_id"]: e for e in data["runs"]}
+        self.assertEqual(by_run[RUN1]["overall"]["go"], 8.1)
+        self.assertEqual(by_run[RUN2]["overall"]["go"], 7.0)
+        self.assertIsNone(by_run[RUN_PARTIAL]["overall"]["rust"])
+        self.assertEqual(by_run[RUN1]["tokens"]["python"], 300000)
+        self.assertIn("different specs", text)
 
     def test_agentic_rubric(self):
         try:
@@ -422,12 +390,10 @@ class ToolTests(ServerTestBase):
         except ModuleNotFoundError:
             self.skipTest("tomllib needs Python >= 3.11")
         text, data = self.tool("agentic_rubric")
-        ids = [c["id"] for c in data["categories"]]
-        self.assertIn("functional_correctness", ids)
-        self.assertIn("token_cost", ids)
-        self.assertEqual(data["default_profile"], "agentic_fit")
-        self.assertIn("agentic_fit", data["profiles"])
-        self.assertIn("`token_cost`", text)
+        ids = [c["id"] for c in data["category"]]
+        self.assertIn("correctness", ids)
+        self.assertIn("cost", ids)
+        self.assertIn("Five categories", text)
 
 
 class EmptyRepoTests(ServerTestBase):

@@ -1,7 +1,12 @@
-"""`python3 -m agentic_bench <command>`: the deterministic helper behind the Claude Code
-workflow skills (/bench-run, /bench-qa, /bench-results). It never calls a model.
+"""`python3 -m agentic_bench <command>`: the deterministic helper behind /bench-run and
+/bench-qa. It never calls a model; every command prints one JSON object.
 
-Every step command prints one JSON object on stdout for the calling skill.
+  init          create a run: frozen spec, one workspace + brief per technology
+  record-build  after a builder finished: delivery check and usage -> build.json
+  qa-prepare    clean rebuild + shared harness for every build, evaluator briefs
+  qa-record     after an evaluator finished: validate and store its scorecard
+  finalize      scores.json and report.md (free; rerun after rubric changes)
+  status | list | doctor
 """
 from __future__ import annotations
 
@@ -11,122 +16,76 @@ import sys
 
 from . import workflow
 from .config import load_config
-from .layout import list_runs
 
 
-def _print(obj) -> None:
-    print(json.dumps(obj, indent=2, ensure_ascii=False))
-
-
-def _usage_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--status", default="completed", choices=workflow.AGENT_STATUSES,
-                   help="how the subagent ended")
-    p.add_argument("--tokens", type=float, help="total_tokens from the subagent's completion notice")
-    p.add_argument("--tool-uses", type=float, help="tool_uses from the completion notice")
-    p.add_argument("--duration-ms", type=float, help="duration_ms from the completion notice")
-    p.add_argument("--model", help="model the subagent ran on")
-
-
-def _secs(ms):
-    return None if ms is None else ms / 1000.0
+def _usage(p: argparse.ArgumentParser, model: bool = False) -> None:
+    p.add_argument("--status", default="completed", choices=workflow.AGENT_STATUSES, help="how the subagent ended")
+    p.add_argument("--tokens", type=int, help="total_tokens from the completion notice")
+    p.add_argument("--tool-uses", type=int, help="tool_uses from the completion notice")
+    p.add_argument("--duration-ms", type=int, help="duration_ms from the completion notice")
+    if model:
+        p.add_argument("--model", help="model the builder ran on")
 
 
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="agentic_bench", description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(prog="agentic_bench", description=__doc__.splitlines()[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n\n", 1)[1])
     ap.add_argument("--config", help="path to config.toml (default: agentic_dev/config.toml)")
-    ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
-                    help="override a config value, e.g. --set qa.max_parallel=2")
+    ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="override a config value")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("init", help="create a run: frozen spec, workspaces and builder briefs")
-    p.add_argument("--spec", required=True, help="spec name under specs/, a spec dir or a SPEC.md")
-    p.add_argument("--tech", nargs="+", required=True, help="technologies to compare")
-    p.add_argument("--model", help="builder model recorded in run.json (default: build.model)")
+    p = sub.add_parser("init")
+    p.add_argument("--spec", required=True)
+    p.add_argument("--tech", nargs="+", required=True)
+    p.add_argument("--model")
     p.add_argument("--run-id")
-
-    p = sub.add_parser("record-build", help="after a builder finished: delivery check + metrics")
-    p.add_argument("run_id"); p.add_argument("tech")
-    _usage_args(p)
-    p.add_argument("--note", default="")
-
-    p = sub.add_parser("qa-start", help="record the QA model and prepare phase A (plan)")
-    p.add_argument("run_id"); p.add_argument("--model", required=True)
-    p.add_argument("--regenerate-harness", action="store_true")
-
-    p = sub.add_parser("plan-done", help="after the harness author finished")
+    p = sub.add_parser("record-build")
     p.add_argument("run_id")
-
-    p = sub.add_parser("harness", help="phase B0: clean rebuild + shared harness per technology")
-    p.add_argument("run_id"); p.add_argument("--tech", nargs="+")
-
-    p = sub.add_parser("eval-prepare", help="phase B brief for one technology")
-    p.add_argument("run_id"); p.add_argument("tech")
-
-    p = sub.add_parser("eval-done", help="after an evaluator finished: validate the scorecard")
-    p.add_argument("run_id"); p.add_argument("tech")
-    _usage_args(p)
-    p.add_argument("--attempt", type=int, default=0, help="0 for the first try, n for the n-th repair")
-
-    p = sub.add_parser("calibrate-prepare", help="phase C brief")
+    p.add_argument("tech")
+    _usage(p, model=True)
+    p = sub.add_parser("qa-prepare")
     p.add_argument("run_id")
-    p = sub.add_parser("calibrate-done", help="after the calibrator finished")
+    p.add_argument("--model")
+    p.add_argument("--tech", nargs="+")
+    p = sub.add_parser("qa-record")
     p.add_argument("run_id")
-
-    p = sub.add_parser("finalize", help="scores.json and report/report.md (free, repeatable)")
-    p.add_argument("run_id")
-    p = sub.add_parser("status", help="state of one run")
-    p.add_argument("run_id")
-    sub.add_parser("list", help="list runs")
-    sub.add_parser("doctor", help="check git, python, harness sandbox and toolchains")
+    p.add_argument("tech")
+    _usage(p)
+    for name in ("finalize", "status"):
+        sub.add_parser(name).add_argument("run_id")
+    sub.add_parser("list")
+    sub.add_parser("doctor")
     return ap
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     cfg = load_config(args.config, args.set)
+    w = workflow
+    usage = lambda: dict(status=args.status, tokens=args.tokens, tool_uses=args.tool_uses,  # noqa: E731
+                         duration_ms=args.duration_ms)
     try:
         if args.cmd == "init":
-            _print(workflow.init_run(cfg, args.spec, args.tech, model=args.model, run_id=args.run_id))
+            out = w.init_run(cfg, args.spec, args.tech, args.model, args.run_id)
         elif args.cmd == "record-build":
-            _print(workflow.record_build(cfg, args.run_id, args.tech, agent_status=args.status,
-                                         total_tokens=args.tokens, tool_uses=args.tool_uses,
-                                         duration_s=_secs(args.duration_ms), model=args.model,
-                                         note=args.note))
-        elif args.cmd == "qa-start":
-            workflow.set_qa_model(cfg, args.run_id, args.model)
-            _print(workflow.prepare_plan(cfg, args.run_id, regenerate=args.regenerate_harness))
-        elif args.cmd == "plan-done":
-            _print(workflow.finish_plan(cfg, args.run_id))
-        elif args.cmd == "harness":
-            _print(workflow.run_harness(cfg, args.run_id, args.tech))
-        elif args.cmd == "eval-prepare":
-            _print(workflow.prepare_eval(cfg, args.run_id, args.tech))
-        elif args.cmd == "eval-done":
-            _print(workflow.finish_eval(cfg, args.run_id, args.tech, agent_status=args.status,
-                                        total_tokens=args.tokens, tool_uses=args.tool_uses,
-                                        duration_s=_secs(args.duration_ms), model=args.model,
-                                        attempt=args.attempt))
-        elif args.cmd == "calibrate-prepare":
-            _print(workflow.prepare_calibration(cfg, args.run_id))
-        elif args.cmd == "calibrate-done":
-            _print(workflow.finish_calibration(cfg, args.run_id))
+            out = w.record_build(cfg, args.run_id, args.tech, model=args.model, **usage())
+        elif args.cmd == "qa-prepare":
+            out = w.qa_prepare(cfg, args.run_id, args.model, args.tech)
+        elif args.cmd == "qa-record":
+            out = w.qa_record(cfg, args.run_id, args.tech, **usage())
         elif args.cmd == "finalize":
-            _print(workflow.finalize(cfg, args.run_id))
+            out = w.finalize(cfg, args.run_id)
         elif args.cmd == "status":
-            _print(workflow.status(cfg, args.run_id))
+            out = w.status(cfg, args.run_id)
         elif args.cmd == "list":
-            _print(list_runs(cfg))
-        elif args.cmd == "doctor":
-            from .sandbox import doctor
-            ok_all = True
-            for name, ok, detail in doctor(cfg):
-                ok_all &= ok
-                print(f"{'OK ' if ok else 'ERR'}  {name}: {detail}")
-            return 0 if ok_all else 1
-    except workflow.WorkflowError as exc:
-        _print({"error": str(exc)})
+            out = w.list_all(cfg)
+        else:
+            out = w.doctor(cfg)
+    except w.WorkflowError as e:
+        print(json.dumps({"error": str(e)}))
         return 2
-    return 0
+    print(json.dumps(out, indent=2, ensure_ascii=False, default=str))
+    return 0 if out.get("ok", True) or args.cmd != "doctor" else 1
 
 
 if __name__ == "__main__":

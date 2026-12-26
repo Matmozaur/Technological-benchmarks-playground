@@ -9,10 +9,8 @@ runs for tool calls made by those subagents:
 Roles and what they may touch inside the repository (paths outside the repo, such
 as /tmp, toolchain caches and system directories, are not restricted here):
 
-    builder       its own  agentic_dev/work/<run>/builds/<tech>/  (read + write)
-    qa-plan       agentic_dev/work/<run>/qa/plan/                  (read + write)
-    qa-tech       agentic_dev/work/<run>/qa/<tech>/                (read + write)
-    qa-calibrate  agentic_dev/work/<run>/qa/calibration/           (read + write)
+    builder   its own agentic_dev/work/<run>/builds/<tech>/   (read + write)
+    qa        its own agentic_dev/work/<run>/qa/<tech>/       (read + write)
 
 agentic_dev/runs/ (the measured outputs) is off limits to every benchmark agent.
 
@@ -23,7 +21,7 @@ The first run path a subagent touches *claims* its run and technology (stored pe
 agent_id in agentic_dev/work/.guard/). After that, other technologies and other
 runs are off limits, so parallel builders can't peek at each other. Bash commands
 are checked by scanning them for repository paths and for forbidden names
-(qa_notes, scorecards, the rubric, other builds). This is a best-effort barrier
+(the specs and their harnesses, the rubric, QA results). This is a best-effort barrier
 against accidents and curiosity, not a security boundary.
 
 Exit 2 with a reason on stderr blocks the tool call; the agent sees the reason.
@@ -40,14 +38,14 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
-ROLES = ("builder", "qa-plan", "qa-tech", "qa-calibrate")
+ROLES = ("builder", "qa")
 FILE_KEYS = ("file_path", "path", "notebook_path")
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 RUN_PATH = re.compile(r"agentic_dev/work/([A-Za-z0-9._-]+)(?:/([a-z]+)(?:/([A-Za-z0-9._+-]+))?)?")
 OUTPUTS = "agentic_dev/runs"
 # Names a builder must never reference, in any tool call.
-BUILDER_FORBIDDEN = ("qa_notes", "scorecard", "agentic_dev/specs", "agentic_dev/rubric",
-                     "RUBRIC.md", "TEST_PLAN", "CHANGE_REQUEST", "harness_results")
+BUILDER_FORBIDDEN = ("agentic_dev/specs", "agentic_dev/rubric", "RUBRIC.md", "scorecard", "harness_results",
+                     "run_acceptance", "run_perf")
 
 
 class Deny(Exception):
@@ -113,12 +111,8 @@ def scope_of(role: str, ref: tuple[str, str | None, str | None]) -> tuple[str, s
     run, area, name = ref
     if role == "builder" and area == "builds" and name:
         return run, name
-    if role == "qa-tech" and area in ("qa", "builds") and name and name not in ("plan", "calibration"):
+    if role == "qa" and area == "qa" and name:
         return run, name
-    if role == "qa-plan" and area == "qa":
-        return run, None
-    if role == "qa-calibrate" and area == "qa" and name == "calibration":
-        return run, None
     return None
 
 
@@ -135,21 +129,11 @@ def check_ref(role: str, claim: dict, ref: tuple[str, str | None, str | None], w
         if name and tech and name != tech:
             raise Deny(f"builders may not access another technology's build ({name})")
         return
-    if role == "qa-plan":
+    if role == "qa":
         if area == "builds":
-            raise Deny("the harness author must never see an implementation (builds/ is off limits)")
-        if area == "qa" and name and name != "plan":
-            raise Deny(f"the harness author works in qa/plan only, not qa/{name}")
-        return
-    if role == "qa-tech":
-        if area in ("qa", "builds") and name and tech and name != tech and name != "plan":
+            raise Deny("evaluators work on the clean copy in qa/<tech>/subject, not on the builder's workspace")
+        if area == "qa" and name and tech and name != tech:
             raise Deny(f"you evaluate {tech}; other technologies ({name}) are off limits")
-        if area == "qa" and name in ("plan", "calibration") and write:
-            raise Deny(f"qa/{name} is read-only for evaluators")
-        return
-    if role == "qa-calibrate":
-        if area is not None and not (area == "qa" and name in (None, "calibration")):
-            raise Deny("the calibrator works only in qa/calibration/ (it holds copies of everything it needs)")
 
 
 def check_file(role: str, claim: dict, rel: str, write: bool) -> None:

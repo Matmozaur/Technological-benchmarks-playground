@@ -159,36 +159,9 @@ def lint(spec_arg: str) -> dict:
         warnings.append("SPEC.md refers to assets/...; builders and QA see that directory as spec_assets/ "
                         "in their workspace, so use spec_assets/<file> in commands and examples")
 
-    # -- hidden notes
-    if spec.qa_notes is None:
-        warnings.append("no qa_notes.md: QA gets no hidden edge cases, stress parameters or change request")
-    else:
-        notes = spec.qa_notes.read_text(encoding="utf-8")
-        cr = section(notes, r"change request")
-        if not cr.strip():
-            warnings.append("qa_notes.md has no '## Change request' section; QA will invent one")
-        if not section(notes, r"stress"):
-            warnings.append("qa_notes.md has no stress section (sizes, concurrency, durations)")
-        if not section(notes, r"edge"):
-            info.append("qa_notes.md has no edge-case section")
-        if re.search(r"qa[_ ]notes|hidden|change request|extensibility probe", text, re.IGNORECASE):
-            errors.append("SPEC.md mentions QA-only material (qa_notes / hidden / change request); "
-                          "builders must not know about it")
-        tokens = set(re.findall(r"`((?:--|/)[A-Za-z][\w\-/{}:]*)", cr))
-        leaked = sorted(t for t in tokens if t in text)
-        if leaked:
-            warnings.append("change-request tokens already appear in SPEC.md: %s; the probe should ask for "
-                            "something the spec does not already require" % ", ".join(leaked))
-        notes_lines = {l.strip() for l in notes.splitlines() if len(l.strip()) > 40}
-        dup = [l for l in notes_lines if l in text]
-        if dup:
-            errors.append("%d line(s) of qa_notes.md appear verbatim in SPEC.md (leak), e.g. %r"
-                          % (len(dup), dup[0][:80]))
-    if spec.harness is not None:
-        info.append("spec ships harness/: QA phase A (plan) will be skipped unless --regenerate-harness")
-        if not (spec.harness / "run_acceptance.sh").is_file():
-            errors.append("harness/ exists but harness/run_acceptance.sh is missing")
-
+    # -- harness (shipped with every spec; written before any build, never shown to builders)
+    if re.search(r"harness|hidden test", text, re.IGNORECASE):
+        warnings.append("SPEC.md mentions the harness or hidden tests; builders only need to know QA tests black-box")
     return {
         "spec": str(d), "kind": spec.kind, "errors": errors, "warnings": warnings, "info": info,
         "priorities": dict(prio), "prefixes": dict(prefixes),

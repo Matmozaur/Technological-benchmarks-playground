@@ -15,11 +15,11 @@ and never writes anything.
 | `list_suites` | — | Every suite (dir with `README.md` + a runner) and what results it has |
 | `core_language_results` | `task?` | `core_language/results/summary.json`: per task, languages by mean time with ratio to the fastest (`task: "concurrency"` = small + large) |
 | `agentic_list_runs` | — | `agentic_dev/runs/*/run.json`: spec, technologies, builder/QA model, statuses, scores present, ranking |
-| `agentic_run_status` | `run_id` | `run.json` + `builds/<tech>/build.json` totals (USD, turns, wall clock, tool errors), delivery problems, QA status, harness acceptance counts |
-| `agentic_scores` | `run_id`, `profile?` | `scores.json` (falls back to `scores.preliminary.json`): leaderboard + category matrix |
-| `agentic_scorecard` | `run_id`, `technology` | `qa/<tech>/scorecard.json`: summary, strengths, weaknesses, issues by severity, QA scores, requirement status |
-| `agentic_compare_runs` | `run_ids[]`, `profile?` | Overall score and builder cost per technology side by side across runs (e.g. same spec, different models) |
-| `agentic_rubric` | — | `agentic_dev/rubric/rubric.toml`: categories, sources, profile weights |
+| `agentic_run_status` | `run_id` | `run.json` + `builds/<tech>/build.json` (tokens, tool calls, time, LOC, added tooling), delivery problems, clean rebuild, acceptance counts, QA status |
+| `agentic_scores` | `run_id` | `scores.json`: ranking and the five category scores |
+| `agentic_scorecard` | `run_id`, `technology` | `qa/<tech>/scorecard.json`: summary, QA scores with justifications, issues by severity, acceptance counts |
+| `agentic_compare_runs` | `run_ids[]` | Overall score and builder tokens per technology side by side across runs (e.g. same spec, different models) |
+| `agentic_rubric` | — | `agentic_dev/rubric/rubric.toml`: the five categories, weights and measured shares |
 
 Every result has a Markdown `text` block (tables) plus the full data as
 `structuredContent`. Missing or partial files give a clear message instead of a

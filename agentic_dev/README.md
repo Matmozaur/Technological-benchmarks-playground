@@ -1,219 +1,153 @@
 # agentic_dev — benchmarking technologies for agentic development
 
-> Which technology lets an AI agent deliver complete, correct, robust,
-> maintainable software **on its own, in one shot**, and at what cost?
+> Which technology lets an AI agent deliver correct, robust, well-designed
+> software **on its own, in one shot**, and at what cost?
 
-This benchmark is a **Claude Code workflow**. You run it from a Claude Code
-session in this repository with two slash commands, and Claude Code does the
-work with subagents:
-
-```
-/bench-run log-analyzer python typescript go rust model=opus     # build (parallel, isolated, one-shot)
-/bench-qa  20261225-101500-log-analyzer model=sonnet             # QA, separately, another model
-/bench-results 20261225-101500-log-analyzer                      # what won, and why
-```
-
-1. **Build.** `/bench-run` starts one `bench-builder` subagent per technology,
-   in parallel. Each builder gets an identical brief, works alone in its own
-   workspace and implements the spec from scratch. Nobody answers questions,
-   and no builder can see another build. Builders may **extend their own
-   tooling** while they work: skills in their workspace, language tools and
-   packages, system packages (inside the image) and helper subagents.
-2. **QA.** `/bench-qa` is started separately, ideally in a fresh session with a
-   **different model**.
-   * A `bench-qa-planner` writes one technology-agnostic black-box harness from
-     the spec alone, without looking at any implementation.
-   * The helper rebuilds every delivery from scratch and runs that harness
-     identically against each one (deterministic, no model).
-   * One `bench-qa-evaluator` per technology triages the failures, attacks the
-     build with invalid input, weird behaviour and stress, reviews code, design
-     and tests, and implements a **change request** on a copy to measure
-     extensibility. It writes a **0–10 scorecard with evidence**.
-   * A `bench-qa-calibrator` compares all scorecards side by side for
-     consistent strictness.
-3. **Score.** Objective metrics (tokens, agent efficiency, acceptance pass
-   rate, performance) are blended with the QA judgements into 13 category
-   scores and four weighted overall scores, rendered as a Markdown report.
+This benchmark is a **Claude Code workflow**: two slash commands in a Claude Code
+session in this repository.
 
 ```
-/bench-run ─► helper init ─► bench-builder × N ─► helper record-build ─► runs/<id>/builds/
-/bench-qa  ─► A  bench-qa-planner (spec only)        ─► qa/plan/harness/
-           ├► B0 helper harness (clean rebuild, shared harness, sequential)
-           ├► B  bench-qa-evaluator × N              ─► qa/<tech>/scorecard.json
-           ├► C  bench-qa-calibrator                 ─► qa/calibration/calibration.json
-           └► helper finalize                        ─► scores.json, report/report.md
+/bench-run log-analyzer python go rust model=opus        # build: one isolated subagent per technology
+/bench-qa  20261226-101500-log-analyzer model=sonnet     # grade: separately, ideally another model
+/bench-results 20261226-101500-log-analyzer              # what won, and why (free)
 ```
 
-The orchestrating session never builds or grades anything itself. Everything
-that must be identical for every technology, or measured rather than judged
-(seeding workspaces, rendering briefs, delivery checks, harness runs, probe
-diffs, scoring), is done by a small stdlib helper, `python3 -m agentic_bench`,
-which the skills call and which never calls a model. The contracts between all
-parts are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+1. **Build.** `/bench-run` starts one `bench-builder` subagent per technology, in
+   parallel. Each gets the same brief and works alone in its own workspace. Nobody
+   answers its questions, and it cannot see the other builds. It may extend its
+   own tooling while it works, with skills, packages and helper subagents.
+2. **QA.** `/bench-qa` rebuilds every delivery from a clean copy and runs the spec's
+   shared acceptance suite and stress workload on it. This part is deterministic
+   and uses no model. Then one `bench-qa-evaluator` per technology attacks the
+   program with invalid input, weird behaviour and stress, reviews the code, and
+   writes a 0–10 scorecard with evidence.
+3. **Score.** `finalize` blends the measurements with the QA judgements into five
+   category scores and one weighted overall score, and writes `report.md`.
+
+```
+/bench-run ─► init ─► bench-builder × N ─► record-build
+/bench-qa  ─► qa-prepare (clean rebuild + shared suites) ─► bench-qa-evaluator × N ─► qa-record ─► finalize
+```
+
+The orchestrating session never builds or grades anything itself. Everything that
+is measured rather than judged is done by a small stdlib helper,
+`python3 -m agentic_bench`, which never calls a model. Its jobs: workspaces, briefs,
+delivery checks, harness runs and scoring. Contracts:
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Setup
 
-You need Claude Code, Python 3.11+ and git. Docker is strongly recommended.
+You need Claude Code, Python 3.11+ and git. Docker is recommended.
 
 ```bash
 cd agentic_dev
-make image          # polyglot image: every toolchain + Claude Code (once, ~4.3 GB)
-make shell          # Claude Code inside the image, repo mounted at /repo  (recommended)
+make image          # image with every toolchain + Claude Code (once)
+make shell          # Claude Code inside the image, repo mounted at /repo (recommended)
+make doctor         # environment check, no model
 ```
 
 `make shell` forwards `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) or
-`ANTHROPIC_API_KEY` into the container. Inside it, every builder gets the same
-toolchains and `sudo`, and nothing reaches your machine outside the repository.
-Builders run many commands, so start Claude Code there in a permissive mode, for
-example `make shell CLAUDE_ARGS="--permission-mode auto"`.
+`ANTHROPIC_API_KEY`. Inside the image every builder gets the same toolchains and
+`sudo`, and nothing reaches your machine outside the repo. Builders run many
+commands, so use a permissive mode, e.g. `make shell CLAUDE_ARGS="--permission-mode auto"`.
+On your own machine the workflow works too; builders then use your toolchains.
 
-You can also run the workflow from Claude Code on your own machine. Builders
-then use your installed toolchains, are told not to use sudo, and the harness
-rebuilds each delivery in a fresh container when the image exists
-(`sandbox.mode = "auto"`).
+## Running
 
-Check the environment with `make doctor`, which needs no model.
-
-## Running a benchmark
-
-All runs cost real money: every builder and QA agent is a full Claude session.
-Try the pipeline on the tiny spec first:
+Every run costs real money, because each builder and evaluator is a full Claude
+session. Try the tiny spec first:
 
 ```
 /bench-run smoke-wordfreq python go model=haiku
 /bench-qa <run_id> model=sonnet
 ```
 
-* `/bench-run <spec> <tech>... [model=…]` confirms the plan, creates the run,
-  starts the builders in the background (at most `build.max_parallel` at a time)
-  and records each one as it finishes, including its tokens, tool uses and
-  duration.
-* `/bench-qa <run_id> [model=…] [tech …] [--regenerate-harness]` runs phases A,
-  B0, B and C, then writes `scores.json` and the report. If a scorecard is
-  invalid, the workflow sends the errors back to the same evaluator, at most
-  twice.
-* `/bench-results [<run_id> …]` explains rankings, category scores, weight
-  profiles and cost trade-offs, and compares runs (free).
-* `/bench-new-spec` and `/bench-add-technology` author new specs and
-  technology profiles.
+* `/bench-run <spec> <tech>... [model=…]` confirms, creates the run, starts the
+  builders (at most `build.max_parallel` at once) and records each one's tokens,
+  tool uses and duration as it finishes.
+* `/bench-qa <run_id> [model=…] [tech …]` prepares and starts the evaluators (at
+  most `qa.max_parallel`), records their scorecards (one repair round if a card is
+  invalid), then scores.
+* `/bench-results [<run_id> …]` explains and compares results.
+* `/bench-new-spec` authors a new spec with its harness.
 
 ## Inputs
 
-### Specs ([specs/](specs/))
+| Spec | What it stresses |
+| --- | --- |
+| `smoke-wordfreq` | Tiny word counter: validates the pipeline cheaply |
+| `log-analyzer` | The main benchmark: strict parsing, aggregation, percentiles, exact text/JSON output, error handling, 1M-line inputs |
 
-| Spec | Kind | What it stresses |
-| ---- | ---- | ---------------- |
-| `smoke-wordfreq` | cli | Tiny word counter, used to validate the pipeline cheaply. Ships its own harness |
-| `log-analyzer` | cli | Streaming parsing, aggregation, filters, gzip, large inputs, exact output formats |
-| `url-shortener` | http | REST API design, validation, persistence, concurrency, status-code discipline |
-| `kv-store` | http | Concurrency correctness, TTLs, CAS, snapshots on SIGTERM, stress |
+A spec is `SPEC.md` (what builders get) plus `harness/` (the shared tests, QA
+only). See [specs/README.md](specs/README.md).
 
-A spec directory holds `SPEC.md` (requirement lines like `- **FR-1** (MUST) …`
-and an `## Interface` section), an optional hidden `qa_notes.md` (edge cases,
-stress parameters, the change request), optional `assets/` and an optional
-`harness/`, which lets QA skip planning. See [specs/README.md](specs/README.md).
+Technologies with a profile ([technologies/](technologies/)): `python`,
+`typescript`, `javascript`, `go`, `rust`, `java`, `cpp`, `c`. A profile is a label,
+a one-line neutral hint and a `check` command. Any other name works generically
+(`zig`). Add a profile by copying one.
 
-### Technologies ([technologies/](technologies/))
-
-`python`, `typescript`, `javascript`, `go`, `rust`, `java`, `kotlin`, `csharp`,
-`cpp`, `c`. Each profile is a small TOML file with a label, short neutral hints,
-an optional `setup` (installs toolchains in the harness container) and a `check`
-command. Any other name works too, generically (`zig`). Hints are deliberately
-minimal and symmetric, so the benchmark measures the technology, not the prompt.
-
-## What a build must deliver
-
-`delivery.json`, `README.md`, `DELIVERY.md` (per-requirement status and
-evidence) and `scripts/{setup,build,test,run}.sh`. QA rebuilds every delivery
-from scratch, so reproducible builds are part of the grade. A stop gate keeps a
-builder from finishing while the contract is unmet.
+A build must deliver `README.md` and `scripts/build.sh`, `test.sh`, `run.sh`. QA
+rebuilds from a clean copy, so a build that only works on the builder's machine
+scores 0 for measured correctness.
 
 ## Scoring
 
-13 categories, each 0–10 (anchors in [rubric/RUBRIC.md](rubric/RUBRIC.md),
-weights in [rubric/rubric.toml](rubric/rubric.toml)):
+Five categories, each 0–10 (weights in [rubric/rubric.toml](rubric/rubric.toml),
+anchors in [rubric/RUBRIC.md](rubric/RUBRIC.md)):
 
-| Category | Source |
-| -------- | ------ |
-| Requirements completeness | blend: weighted requirement matrix (MUST 3 / SHOULD 2 / MAY 1) + QA |
-| Functional correctness | blend: shared acceptance-suite pass rate + QA |
-| Robustness & error handling | QA: invalid, hostile and weird input, failure modes |
-| Performance & scalability | blend: shared stress workload (relative across techs) + QA |
-| Resource efficiency | blend: peak memory, startup and similar (relative) + QA |
-| Code quality & idiomatic use | QA |
-| Architecture & design | QA |
-| Extensibility & maintainability | QA, informed by the change-request probe (difficulty + diff size) |
-| Delivered test quality | QA |
-| Security & dependency hygiene | QA |
-| Build, docs & operability | blend: clean rebuild + delivery contract + QA |
-| Token cost | measured: the builder subagent's total tokens, relative to the cheapest |
-| Agentic development efficiency | measured: wall clock and tool calls, relative; capped when the build failed |
+| Category | Weight | Source |
+| --- | ---: | --- |
+| Correctness | 35 | 70 % acceptance pass rate after a clean rebuild, 30 % QA |
+| Robustness | 20 | QA: invalid, hostile and weird input, failure modes |
+| Performance | 15 | 70 % shared stress workload (relative), 30 % QA |
+| Design & code quality | 15 | QA: code review |
+| Agent cost | 15 | builder tokens relative to the cheapest working build |
 
-Relative metrics give the best technology in the run a 10, and each doubling
-relative to the best costs 2.5 points. Overall scores are weighted means under
-the profiles `agentic_fit` (default), `production_quality` (ignores cost),
-`cost_sensitive` and `performance_critical`.
+Relative metrics give the best technology in the run 10 points. Each doubling
+against the best costs 2.5 points. A build that fails its clean rebuild gets at
+most 4 points for cost. The overall score is the weighted mean.
+`python3 -m agentic_bench finalize <run_id>` rescores a run for free after a rubric change.
 
-## Isolation and fairness
+## Fairness and isolation
 
-* **Same treatment.** One brief template, one toolkit, one model and one turn
-  limit for every builder. The orchestrator passes prompts verbatim.
-* **Information barriers.** An agent-scoped guard hook (`.claude/hooks/bench_guard.py`)
-  keeps each builder in its own workspace: other builds, QA material, the spec
-  sources and the rubric are refused. The QA planner never sees code, and each
-  evaluator sees only its own technology. It is a best-effort barrier against
-  accidents and curiosity, not a security boundary.
-* **Measured outputs are protected.** Agents work in `work/<run_id>/`. The
-  helper copies results into `runs/<run_id>/`, and a project hook blocks hand
-  edits there.
-* **Your setup stays out.** Inside the image (`make shell`) nothing from your
-  `~/.claude` is mounted.
+* **Same treatment.** One brief, one toolkit, one model and one turn limit for
+  every builder; prompts are passed verbatim.
+* **Information barriers.** The guard hook `.claude/hooks/bench_guard.py`
+  keeps builders out of the harness, the rubric anchors and other builds. It keeps
+  each evaluator to its own technology. It is a barrier against accidents and
+  curiosity, not a security boundary.
+* **Measured outputs are protected.** Agents work in `work/<run_id>/`. The helper
+  copies results into `runs/<run_id>/`, and a project hook blocks hand edits there.
 
 ## Outputs
 
 | Path | Contents |
-| ---- | -------- |
-| `runs/<id>/run.json` | Run metadata, models and statuses |
-| `runs/<id>/spec/` | Frozen copy of the spec |
-| `runs/<id>/builds/<tech>/build.json` | Status, delivery check, tokens, tool calls, wall clock, LOC, extensions |
-| `runs/<id>/qa/plan/` | Shared harness, `TEST_PLAN.md`, `CHANGE_REQUEST.md` |
-| `runs/<id>/qa/<tech>/` | `harness_results/`, `scorecard.json`, `QA_REPORT.md`, `evidence/`, `probe_diff.json`, `qa.json` |
-| `runs/<id>/qa/calibration/calibration.json` | Calibration adjustments |
-| `runs/<id>/scores.json`, `report/` | Final scores, `report.md`, `report.json`, charts |
-| `work/<id>/` | The agents' workspaces (build sources, QA copies, briefs) |
+| --- | --- |
+| `runs/<id>/run.json`, `spec/` | Run metadata and statuses; frozen spec |
+| `runs/<id>/builds/<tech>/build.json` | Delivery check, tokens, tool calls, time, LOC, self-added tooling |
+| `runs/<id>/qa/<tech>/` | `harness_results/`, `scorecard.json`, `QA_REPORT.md`, `evidence/`, `qa.json` |
+| `runs/<id>/scores.json`, `report.md` | Scores and the readable report |
+| `work/<id>/` | Agent workspaces, QA copies, briefs |
 
 Both trees are gitignored.
 
-## Helper commands (free)
+## Limitations
 
-```
-python3 -m agentic_bench status <run_id> | list | doctor
-python3 -m agentic_bench finalize <run_id>      # recompute scores + report, e.g. after a rubric change
-```
-
-The step commands the skills use (`init`, `record-build`, `qa-start`,
-`plan-done`, `harness`, `eval-prepare`, `eval-done`, `calibrate-prepare`,
-`calibrate-done`) are listed in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §10.
-
-## Methodology notes and limitations
-
-* **One run is one sample.** Agents are stochastic, so repeat runs (or use
-  several specs) before drawing conclusions about small score differences.
-* **LLM-judged categories** are anchored by the rubric, backed by evidence and
-  calibrated, but they remain judgements. A QA model different from the builder
-  model reduces self-preference bias.
-* **Relative scores compare technologies within a run.** Compare the absolute
-  metrics in `build.json` and `perf.json` across runs.
-* **Usage numbers** are what Claude Code reports for each subagent (total
-  tokens, tool uses, duration). There is no per-subagent USD figure; check
-  `/cost` or your console for spend.
-* **Parallel builders share one machine.** Build durations include
-  contention; performance numbers come only from the sequential harness run.
+* **One run is one sample.** Agents are stochastic: repeat runs before trusting
+  small differences.
+* **QA scores are judgements**, anchored and evidence-backed. A QA model different
+  from the builder model reduces self-preference bias.
+* **Relative scores compare within a run**; absolute numbers live in `build.json`
+  and `perf.json`.
+* **Usage** is what Claude Code reports per subagent (tokens, tool uses, duration).
+  There is no per-subagent USD figure; check `/cost` or your console.
+* **Parallel builders share one machine.** Durations include contention;
+  performance numbers come only from the sequential QA harness run.
 
 ## Development
 
 ```bash
-make test        # unittest suite: helper, hooks, harness_lib, smoke harness, scoring (no model calls)
+make test        # helper, hooks, both spec harnesses, end-to-end CLI run (free, ~2 min)
 ```
 
 Read [CLAUDE.md](CLAUDE.md) before changing anything here.

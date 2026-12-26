@@ -28,7 +28,6 @@ class Spec:
     name: str
     dir: Path
     spec_md: Path
-    qa_notes: Path | None
     assets: Path | None
     harness: Path | None
     kind: str | None
@@ -93,6 +92,10 @@ def load_spec(arg: str | Path) -> Spec:
             "'- **FR-1** (MUST) description' (see specs/README.md)"
         )
 
+    if not (d / "harness" / "run_acceptance.sh").is_file() or not (d / "harness" / "run_perf.sh").is_file():
+        raise ValueError(f"{d}: a spec must ship harness/run_acceptance.sh and harness/run_perf.sh "
+                         "(see specs/README.md)")
+
     def opt(name: str) -> Path | None:
         p = d / name
         return p if p.exists() else None
@@ -101,7 +104,6 @@ def load_spec(arg: str | Path) -> Spec:
         name=d.name,
         dir=d,
         spec_md=d / "SPEC.md",
-        qa_notes=opt("qa_notes.md"),
         assets=opt("assets"),
         harness=opt("harness"),
         kind=parse_kind(text),
@@ -114,4 +116,6 @@ def freeze_spec(spec: Spec, dest: Path) -> Spec:
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(spec.dir, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    return load_spec(dest)
+    frozen = load_spec(dest)
+    frozen.name = spec.name
+    return frozen

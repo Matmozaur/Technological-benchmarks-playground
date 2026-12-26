@@ -1,157 +1,83 @@
 ---
 name: bench-new-spec
-description: Author a new agentic_bench requirements spec under agentic_dev/specs/<name>/ - SPEC.md with a precise ## Interface (cli or http) and parseable FR/NFR/IR/SR/OR requirement lines with MUST/SHOULD/MAY, plus a hidden qa_notes.md with edge cases, stress parameters and one change request - then lint it and validate it with the orchestrator's parser. Use when the user wants a new benchmark task/spec, or to turn a software idea into a black-box-testable spec.
+description: Author a new agentic_bench spec under agentic_dev/specs/<name>/ - SPEC.md with a precise command-line interface and parseable FR/NFR/IR requirement lines, plus the shared black-box harness (acceptance tests and a stress workload, built on harness_lib) that QA runs against every build - then lint it and prove the harness against a quick reference implementation. Use when the user wants a new benchmark task.
 argument-hint: "[short description of the program to specify]"
 ---
 
 # New benchmark spec
 
-A spec is the whole input to a benchmark run. The builders see only
-`SPEC.md` (and `assets/`). QA additionally sees `qa_notes.md`. Every
-requirement must be checkable **black-box**, through `scripts/run.sh`, by a
-QA agent that never reads the code.
+A spec is `SPEC.md` (builders and QA see it), `harness/` (QA only: the shared
+test suite every build is measured with) and optional `assets/` (sample inputs;
+builders see them as `spec_assets/`). Request: `$ARGUMENTS`. Model it on
+`agentic_dev/specs/log-analyzer/`; keep it small (5–10 requirements, about an
+hour for a strong agent). Ask only about real blockers.
 
-Request: `$ARGUMENTS`
-
-## 1. Gather (ask only what you cannot decide)
-
-If the request above is empty or vague, ask briefly for:
-
-- what the program does and who uses it
-- `cli` or `http`
-- the aspects it should stress: parsing, exact formats, streaming or large
-  inputs, concurrency, persistence, state machines, numeric precision
-- the size: **smoke** (5–10 requirements, about $1–3 per technology) or
-  **standard** (15–35 requirements, sized for one build of about 300 turns
-  or $25)
-
-When the request gives a description, draft first and ask only about real
-blockers. Look at the existing specs for style and depth:
-`ls agentic_dev/specs/`, `agentic_dev/specs/smoke-wordfreq/SPEC.md` and
-`agentic_dev/specs/README.md`, if present.
-
-## 2. Layout
-
-```
-agentic_dev/specs/<kebab-name>/
-├── SPEC.md        required. Builders and QA see it.
-├── qa_notes.md    recommended. QA only: hidden edge cases, stress parameters, ONE change request.
-├── assets/        optional. Sample inputs and fixtures; builders see it as spec_assets/.
-└── harness/       optional and advanced. A pre-written shared harness (ARCHITECTURE §6); QA phase A is then skipped.
-```
-
-## 3. SPEC.md format (machine-parsed, so follow it exactly)
+## 1. SPEC.md (machine-parsed)
 
 ```markdown
 # <name> — <one-line purpose>
 
-<2–5 sentences of context: what it does, for whom, scale.>
+<2–4 sentences: what it does, for whom, at what scale.>
 
 ## Interface
 
-- **kind**: `cli`                     <- or `http`; parsed by regex, keep this exact line shape
-- Invocation (through the delivery contract): `scripts/run.sh [OPTIONS] [FILE]`
-- Options: every flag, both `--x V` and `--x=V` forms if accepted, defaults, value ranges
-- Input: file/stdin rules, encoding, line endings, size expectations
-- Output: exact format per mode (stdout), ordering and tie-breaks, number formatting
-- Exit codes: table of code -> meaning; what goes to stderr; stdout empty on error?
+- **kind**: `cli`
+- `scripts/run.sh <exact invocation forms>`
+<options table, input rules, exact output formats with ordering and tie-breaks,
+ an exit-code table, what goes to stderr>
 
 ## Requirements
 
-- **FR-1** (MUST) <one observable behaviour, testable through run.sh>.
-- **FR-2** (SHOULD) ...
-- **IR-1** (MUST) Exit codes and error behaviour exactly as defined in *Exit codes*.
-- **NFR-1** (SHOULD) <measurable: e.g. 200 MB input in < 20 s with < 200 MB RSS on 4 CPUs>.
-- **SR-1** (MUST) <input validation / path traversal / resource limits>.
-- **OR-1** (MAY) <operability: logging to stderr, --version, config via env>.
+- **FR-1** (MUST) <one observable behaviour>.
+- **IR-1** (MUST) Command-line syntax, exit codes and error behaviour exactly as defined.
+- **NFR-1** (SHOULD) <measurable: N lines in < T s; memory bounded by ...>.
 ```
 
-For **http**, the Interface section instead lists:
+Rules: one bold id per line (`FR` functional, `NFR` performance/resources,
+`IR` interface), priority in parentheses, never reuse an id. Every
+requirement must be checkable black-box through `scripts/run.sh`: exact
+formats, every error path, deterministic output, no language or library
+names, nothing that needs network access. Examples must match the text byte
+for byte. Don't mention the harness or hidden tests.
 
-- the line `- **kind**: \`http\``
-- that the server listens on `$PORT` (default 8080) via `scripts/run.sh`
-  and stops on SIGTERM
-- `GET /health` -> `200` once the server is ready (required)
-- every endpoint: method, path, request JSON shape with types and limits,
-  response JSON shape, every status code and an error body shape such as
-  `{"error": "<message>"}`, and content types
-- semantics under concurrency (atomicity, ordering), persistence (where, and
-  whether it survives a restart, e.g. `$DATA_DIR`), limits (body size, ids)
+## 2. harness/ (written now, before any build)
 
-Requirement-line rules. The orchestrator regex is
-`^\s*[-*]\s+\*\*(?P<id>[A-Z]{2,4}-\d+(?:\.\d+)?)\*\*\s*(?:\((?P<priority>MUST|SHOULD|MAY)\))?\s*[:—–-]?\s*(?P<text>.+)$`.
-
-- One line per requirement, outside code fences. The ID is bold.
-- The priority goes in parentheses and defaults to MUST, but always write it.
-- The prefixes are `FR` functional, `NFR` non-functional (performance and
-  resources), `IR` interface, `SR` security and `OR` operability.
-- Never reuse an ID. Number each prefix sequentially. Use `FR-3.1` only for
-  true sub-requirements.
-
-## 4. Writing rules (what makes a spec benchmark-grade)
-
-- **Black-box testable.** Each requirement names an observable effect: an
-  output, an exit code, a status code or a timing. Avoid "clean code" or
-  "well structured" (QA judges those through the rubric anyway).
-- **Unambiguous.** Give exact formats, separators, ordering and tie-breaks,
-  rounding, case rules, empty-input behaviour and what counts as invalid.
-  Examples are normative, so they must agree with the text, byte for byte.
-- **Every error path defined**: invalid usage, missing files, malformed
-  input, oversize input, unknown routes and methods.
-- **Deterministic.** No wall-clock output unless it is controllable (for
-  example `--now`), and no unspecified ordering.
-- **Measurable NFRs**, feasible in the sandbox (4 CPUs, 8 GB, and harness
-  steps time out after 20 min). Give inputs and thresholds that QA can
-  generate.
-- **Technology-neutral.** No language, library, framework or paradigm
-  names, and nothing that is trivial in one ecosystem but needs a
-  third-party package in another unless that is the point. Never require
-  network access at runtime.
-- **Balanced priorities.** Make roughly 50–70% MUST and the rest
-  SHOULD/MAY, so completeness scores separate the technologies.
-- **One-shot feasible.** A strong agent should be able to finish the MUSTs
-  well within the build budget. Leave the depth to SHOULD/MAY.
-
-## 5. qa_notes.md (hidden from builders)
-
-```markdown
-# QA notes (hidden from builders)
-
-## Edge cases worth probing
-- <inputs / sequences that are allowed by the spec but easy to get wrong; each error path>
-
-## Stress parameters
-- <concrete sizes, concurrency levels, durations, expected memory behaviour>
-
-## Change request (extensibility probe)
-<ONE realistic feature, 1–2 paragraphs, precise enough to test, touching 2+ parts of a
-typical design (parsing + output, or API + storage). Not already required by SPEC.md.>
+```
+harness/
+├── HARNESS.md          what is covered and how (which requirement by which tests / perf metric)
+├── run_acceptance.sh   copy from specs/log-analyzer/harness/ (only the spec name changes)
+├── run_perf.sh         same; points at perf/perf_<name>.py
+├── tests/_common.py    an oracle written from SPEC.md + lenient output parsers
+├── tests/test_*.py     @test("area.case", requirements=["FR-1"]) functions using ctx.run(args, stdin=...)
+└── perf/perf_<name>.py 3-5 metrics; declare each first, validate every timed run
 ```
 
-Never mention `qa_notes`, hidden tests or the change request in `SPEC.md`,
-and never copy lines from `qa_notes.md` into it.
+- **One property per test**, so partial compliance earns partial credit. Check
+  the exact output format in one dedicated test and parse leniently elsewhere.
+  Group long lists of cases (malformed inputs, usage errors) into a few tests.
+- **Assert only what the spec requires**; accept every reasonable reading of
+  anything it leaves open. Never assert message wording or timing.
+- **Errors**: exit code, empty stdout and a stderr message per case.
+- **Perf**: `perf.time_cli(subject, args, repeats=3, validate=...)`; generate
+  inputs with a seed and compute the expected output while generating; scale
+  every size with `p.scale`; each workload should take at most a minute for a
+  slow but reasonable implementation. Use kinds `performance` (wall time) and
+  `resource` (peak RSS, memory growth, start-up).
+- Look at `specs/log-analyzer/harness/` for working patterns, and at
+  `agentic_dev/harness_lib/README.md` for the API.
 
-## 6. Validate (free, run from `agentic_dev/`)
+## 3. Prove it (free, from the repo root)
 
 ```bash
-cd agentic_dev
-python3 "${CLAUDE_SKILL_DIR}/scripts/lint_spec.py" specs/<name>        # exit 1 on errors
-python3 -c "from agentic_bench.spec import load_spec; s = load_spec('specs/<name>'); print(s.name, s.kind, len(s.requirements), 'requirements'); [print(f'  {r.id:<7} {r.priority:<6} {r.text[:70]}') for r in s.requirements]"
+python3 .claude/skills/bench-new-spec/scripts/lint_spec.py agentic_dev/specs/<name>
+# a quick reference implementation in /tmp/<name>-ref (README.md + scripts/build.sh, test.sh, run.sh):
+python3 .claude/skills/bench-new-spec/scripts/harness_selfcheck.py agentic_dev/specs/<name>/harness \
+    --spec agentic_dev/specs/<name>/SPEC.md --subject /tmp/<name>-ref
 ```
 
-The linter wraps the orchestrator's own parser and adds checks for
-interface completeness, duplicate or unparseable requirement lines, vague
-wording, priority balance, asset references and leakage of hidden notes.
-Fix every ERROR, and fix the warnings unless there is a reason not to.
-
-Then get an independent review. Use the Agent tool with the `spec-reviewer`
-subagent of this plugin (`bench-spec-reviewer`), passing the spec
-directory. Apply its concrete fixes and re-run both commands.
-
-## 7. Finish
-
-Report the spec path, the counts by kind and priority, the lint result and
-the reviewer's verdict. Suggest a cheap pipeline check, for example
-`/bench-run` with the spec, 1–2 technologies and a small
-model. **Do not start a run yourself**: runs cost money and need the user's
-explicit go-ahead.
+The self-check runs a do-nothing subject (everything must fail fast) and your
+reference (everything should pass; each failure is a harness bug or a spec
+ambiguity to fix). Then plant a few realistic bugs in a copy of the reference
+and check the suite catches each one. If the reference should stay as a test
+fixture, put it in `agentic_dev/tests/fixtures/subjects/<name>_ref/` and add
+it to `tests/test_spec_harnesses.py`.

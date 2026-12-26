@@ -124,7 +124,7 @@ def copy_tree(
 
 
 def copy_subject(src: str | Path, dst: str | Path) -> None:
-    """Copy a delivered workspace for QA (see ARCHITECTURE.md §7.2)."""
+    """Copy a delivered workspace for QA (see ARCHITECTURE.md §7)."""
     copy_tree(
         src, dst,
         ignore_any=IGNORE_ANY_DEPTH | {".claude"},

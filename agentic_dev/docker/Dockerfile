@@ -1,4 +1,4 @@
-# agentic-bench sandbox image: one container per build / QA job.
+# agentic-bench image: Claude Code plus every preinstalled toolchain (`make shell`).
 #
 #   docker build -t agentic-bench:latest \
 #     --build-arg AGENT_UID=$(id -u) --build-arg AGENT_GID=$(id -g) \
@@ -6,8 +6,7 @@
 #
 # Toolchains preinstalled: C/C++ (GCC, Clang, CMake), Python 3.12 (+ uv),
 # Node.js (+ TypeScript, tsx), Go, Rust (rustup), Java 21 (+ Maven, Gradle).
-# .NET and Kotlin are installed at job start by their technology profiles
-# (technologies/*.toml `setup`). See docker/README.md.
+# Builders may install more at run time (sudo works). See docker/README.md.
 
 # ---- pinned versions (override with --build-arg) ----------------------------
 ARG GO_VERSION=1.27.5
@@ -25,7 +24,7 @@ FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
 FROM ubuntu:24.04
 
 LABEL org.opencontainers.image.title="agentic-bench" \
-      org.opencontainers.image.description="Disposable multi-toolchain sandbox for the agentic_dev benchmark"
+      org.opencontainers.image.description="Multi-toolchain image for the agentic_dev benchmark"
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -42,10 +41,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     DISABLE_AUTOUPDATER=1 \
     JAVA_HOME=/usr/lib/jvm/java-21 \
     RUSTUP_HOME=/usr/local/rustup \
-    DOTNET_ROOT=/usr/local/dotnet \
-    DOTNET_CLI_TELEMETRY_OPTOUT=1 \
-    DOTNET_NOLOGO=1 \
-    PATH=/home/agent/.local/bin:/home/agent/.npm-global/bin:/home/agent/.cargo/bin:/home/agent/go/bin:/home/agent/.dotnet/tools:/usr/local/cargo/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    PATH=/home/agent/.local/bin:/home/agent/.npm-global/bin:/home/agent/.cargo/bin:/home/agent/go/bin:/usr/local/cargo/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # ---- system packages: C/C++, Python, Java, CLI tools ------------------------
 RUN apt-get update \
@@ -132,7 +128,7 @@ RUN if [ "${AGENT_UID}" = 0 ]; then echo "AGENT_UID must not be 0" >&2; exit 1; 
  && useradd -m -d /home/agent -s /bin/bash -u "${AGENT_UID}" -g "$group" agent \
  && printf '%s\n' \
       'agent ALL=(ALL) NOPASSWD:ALL' \
-      'Defaults env_keep += "DEBIAN_FRONTEND LANG LC_ALL JAVA_HOME RUSTUP_HOME DOTNET_ROOT DOTNET_CLI_TELEMETRY_OPTOUT DOTNET_NOLOGO"' \
+      'Defaults env_keep += "DEBIAN_FRONTEND LANG LC_ALL JAVA_HOME RUSTUP_HOME"' \
       'Defaults env_keep += "HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy"' \
       'Defaults secure_path="/usr/local/cargo/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"' \
       > /etc/sudoers.d/agent \

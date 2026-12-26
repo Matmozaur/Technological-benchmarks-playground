@@ -166,15 +166,6 @@ def tech_ids(run_json) -> list:
     return ids
 
 
-def load_scores(run: Path):
-    """(scores dict, source filename) — final scores.json, else the preliminary one."""
-    for name in ("scores.json", "scores.preliminary.json"):
-        data = read_json(run / name)
-        if isinstance(data, dict):
-            return data, name
-    return None, None
-
-
 # ---------------------------------------------------------------------------- tools
 
 def tool_list_suites(args):
@@ -294,27 +285,17 @@ def tool_core_language_results(args):
 
 
 def _run_overview(run_id: str):
-    run = runs_dir() / run_id
+    run = run_path(run_id)
     rj = read_json(run / "run.json") or {}
-    scores, scores_src = load_scores(run)
-    build = rj.get("build") or {}
-    qa = rj.get("qa") or {}
+    scores = read_json(run / "scores.json")
     return {
-        "run_id": run_id,
-        "created_at": rj.get("created_at"),
-        "spec": (rj.get("spec") or {}).get("name"),
-        "technologies": tech_ids(rj),
-        "builder_model": build.get("model"),
-        "qa_model": qa.get("model"),
-        "sandbox": build.get("sandbox"),
-        "build_status": build.get("status") or {},
-        "qa_status": qa.get("status") or {},
-        "has_scores": scores_src == "scores.json",
-        "has_preliminary_scores": (run / "scores.preliminary.json").is_file(),
-        "calibrated": (scores or {}).get("calibrated") if scores else None,
-        "ranking": (scores or {}).get("ranking") if scores_src == "scores.json" else None,
-        "has_report": (run / "report" / "report.md").is_file(),
-        "valid_run_json": bool(rj),
+        "run_id": run_id, "spec": (rj.get("spec") or {}).get("name"), "created_at": rj.get("created_at"),
+        "technologies": tech_ids(rj), "builder_model": (rj.get("build") or {}).get("model"),
+        "qa_model": (rj.get("qa") or {}).get("model"),
+        "build_status": (rj.get("build") or {}).get("status") or {},
+        "qa_status": (rj.get("qa") or {}).get("status") or {},
+        "has_scores": isinstance(scores, dict),
+        "ranking": (scores or {}).get("ranking") if isinstance(scores, dict) else None,
     }
 
 
@@ -328,165 +309,71 @@ def tool_agentic_list_runs(args):
 
     def statuses(d):
         return ", ".join(f"{k}={v}" for k, v in d.items()) or "-"
-
-    rows = [[r["run_id"], r["spec"] or "-", " ".join(r["technologies"]) or "-",
-             r["builder_model"] or "-", r["qa_model"] or "-", statuses(r["build_status"]),
-             statuses(r["qa_status"]),
-             ("yes" + (" (calibrated)" if r["calibrated"] else "")) if r["has_scores"]
-             else ("preliminary" if r["has_preliminary_scores"] else "no"),
-             " > ".join(r["ranking"] or []) or "-"] for r in runs]
-    text = (f"{len(runs)} run(s) in {rel(runs_dir())} (newest first):\n\n"
-            + md_table(["run_id", "spec", "technologies", "builder", "qa", "build status",
-                        "qa status", "scores", "ranking"], rows))
+    rows = []
+    for r in runs:
+        ranking = ", ".join(f"{e['technology']} {fmt_num(e.get('overall'), 1)}" for e in r["ranking"] or [])
+        rows.append([r["run_id"], r["spec"] or "-", r["builder_model"] or "-", r["qa_model"] or "-",
+                     statuses(r["build_status"]), statuses(r["qa_status"]), ranking or "not scored"])
+    text = md_table(["run", "spec", "builder", "QA", "build", "QA status", "ranking"], rows)
     return text, {"runs_dir": str(runs_dir()), "runs": runs}
 
 
 def tool_agentic_run_status(args):
     run = run_path(args.get("run_id"))
-    run_id = run.name
-    rj = read_json(run / "run.json") or {}
-    overview = _run_overview(run_id)
-    techs = tech_ids(rj)
-    builds_dir = run / "builds"
-    if builds_dir.is_dir():  # include builds present on disk but missing from run.json
-        for p in sorted(builds_dir.iterdir()):
-            if p.is_dir() and p.name not in techs and ID_RE.match(p.name):
-                techs.append(p.name)
-
-    per_tech = {}
-    totals_all = {"total_cost_usd": 0.0, "num_turns": 0, "wall_clock_s": 0.0}
-    for tech in techs:
-        b = read_json(builds_dir / tech / "build.json")
-        entry = {"build_status": (overview["build_status"] or {}).get(tech),
-                 "build_json": isinstance(b, dict)}
-        if isinstance(b, dict):
-            t = b.get("totals") or {}
-            entry.update({
-                "build_status": b.get("status", entry["build_status"]),
-                "delivery_valid": b.get("delivery_valid"),
-                "delivery_problems": b.get("delivery_problems") or [],
-                "model": b.get("model"),
-                "started_at": b.get("started_at"), "finished_at": b.get("finished_at"),
-                "totals": t,
-                "phases": [{"name": ph.get("name"), "subtype": ph.get("subtype"),
-                            "num_turns": ph.get("num_turns"), "total_cost_usd": ph.get("total_cost_usd"),
-                            "wall_clock_s": ph.get("wall_clock_s"), "is_error": ph.get("is_error")}
-                           for ph in (b.get("phases") or []) if isinstance(ph, dict)],
-                "artifacts": b.get("artifacts"),
-                "extensions": b.get("extensions"),
-            })
-            for k in totals_all:
-                v = t.get(k)
-                if isinstance(v, (int, float)) and not isinstance(v, bool):
-                    totals_all[k] += v
-        qa_dir = run / "qa" / tech
-        session = read_json(qa_dir / "session.json")
-        harness = read_json(qa_dir / "harness_results" / "summary.json")
-        entry["qa"] = {
-            "status": (overview["qa_status"] or {}).get(tech),
-            "scorecard": (qa_dir / "scorecard.json").is_file(),
-            "qa_report": (qa_dir / "QA_REPORT.md").is_file(),
-            "acceptance": (harness or {}).get("acceptance") if isinstance(harness, dict) else None,
-            "session_cost_usd": (session or {}).get("total_cost_usd") if isinstance(session, dict) else None,
-            "session_turns": (session or {}).get("num_turns") if isinstance(session, dict) else None,
-        }
-        per_tech[tech] = entry
-
-    qa_sessions = {}
-    for name in ("plan", "calibration"):
-        s = read_json(run / "qa" / name / "session.json")
-        if isinstance(s, dict):
-            qa_sessions[name] = {"total_cost_usd": s.get("total_cost_usd"),
-                                 "num_turns": s.get("num_turns"), "subtype": s.get("subtype")}
-
-    lines = [f"Run {run_id}: spec {overview['spec'] or '?'}, created {overview['created_at'] or '?'}",
-             f"Builder model {overview['builder_model'] or '?'} ({overview['sandbox'] or '?'} sandbox); "
-             f"QA model {overview['qa_model'] or 'not started'}",
-             f"QA phases: " + (", ".join(f"{k}={v}" for k, v in overview["qa_status"].items()) or "not started"),
-             f"Scores: " + ("final" + (" (calibrated)" if overview["calibrated"] else "")
-                            if overview["has_scores"] else
-                            "preliminary only" if overview["has_preliminary_scores"] else "none yet"),
-             ""]
-    rows = []
-    for tech, e in per_tech.items():
-        t = e.get("totals") or {}
-        acc = (e["qa"].get("acceptance") or {})
-        acc_txt = (f"{acc.get('passed', 0)}/{acc.get('total', 0)}" if acc.get("ran", True) and acc
-                   else "-")
-        rows.append([tech, e.get("build_status") or "-",
-                     {True: "yes", False: "NO"}.get(e.get("delivery_valid"), "-"),
-                     fmt_num(t.get("total_cost_usd")), fmt_num(t.get("num_turns")),
-                     fmt_num(t.get("wall_clock_s"), 0), fmt_num(t.get("tool_errors")),
-                     e["qa"].get("status") or "-", "yes" if e["qa"]["scorecard"] else "no", acc_txt])
-    lines.append(md_table(["tech", "build", "delivery ok", "build $", "turns", "wall s",
-                           "tool errors", "qa", "scorecard", "acceptance"], rows)
-                 if rows else "(no technologies recorded)")
-    lines.append(f"\nBuild totals: ${totals_all['total_cost_usd']:.2f}, "
-                 f"{totals_all['num_turns']} turns, {totals_all['wall_clock_s']:.0f}s wall clock (summed).")
-    for tech, e in per_tech.items():
-        if e.get("delivery_problems"):
-            lines.append(f"- {tech} delivery problems: " + "; ".join(map(str, e["delivery_problems"])))
-    data = {"run": overview, "technologies": per_tech, "build_totals": totals_all,
-            "qa_sessions": qa_sessions, "run_json": rj}
-    return "\n".join(lines), data
+    ov = _run_overview(run.name)
+    techs = []
+    for tech in ov["technologies"]:
+        b = read_json(within(run / "builds", tech) / "build.json") or {}
+        h = read_json(within(run / "qa", tech) / "harness_results" / "summary.json") or {}
+        q = read_json(within(run / "qa", tech) / "qa.json") or {}
+        totals = b.get("totals") or {}
+        acc = h.get("acceptance") or {}
+        techs.append({"technology": tech, "build_status": b.get("status"), "delivery_valid": b.get("delivery_valid"),
+                      "delivery_problems": b.get("delivery_problems") or [], "tokens": totals.get("total_tokens"),
+                      "tool_calls": totals.get("tool_calls"), "wall_clock_s": totals.get("wall_clock_s"),
+                      "loc": (b.get("artifacts") or {}).get("loc_total"), "extensions": b.get("extensions") or {},
+                      "clean_rebuild": ((h.get("build") or {}).get("exit_code") == 0) if h else None,
+                      "acceptance": f"{acc.get('passed')}/{acc.get('total')}" if acc.get("total") else None,
+                      "qa_status": ov["qa_status"].get(tech), "scorecard_valid": q.get("scorecard_valid"),
+                      "qa_tokens": (q.get("totals") or {}).get("total_tokens")})
+    lines = [f"Run {run.name}: spec {ov['spec']}, builder {ov['builder_model']}, QA {ov['qa_model'] or '-'}; "
+             f"scores: {'yes' if ov['has_scores'] else 'not yet'}", "",
+             md_table(["technology", "build", "delivery ok", "tokens", "tool calls", "minutes", "LOC",
+                       "clean rebuild", "acceptance", "QA"],
+                      [[t["technology"], t["build_status"] or "-", fmt_num(t["delivery_valid"]), fmt_num(t["tokens"]),
+                        fmt_num(t["tool_calls"]), fmt_num((t["wall_clock_s"] or 0) / 60, 1) if t["wall_clock_s"] else "-",
+                        fmt_num(t["loc"]), fmt_num(t["clean_rebuild"]), t["acceptance"] or "-", t["qa_status"] or "-"]
+                       for t in techs])]
+    for t in techs:
+        if t["delivery_problems"]:
+            lines.append(f"\n{t['technology']} delivery problems: " + "; ".join(t["delivery_problems"]))
+        ext = t["extensions"]
+        if ext.get("skills") or ext.get("agents"):
+            lines.append(f"{t['technology']} added tooling: skills {ext.get('skills') or []}, agents {ext.get('agents') or []}")
+    return "\n".join(lines), {**ov, "technologies": techs}
 
 
 def tool_agentic_scores(args):
     run = run_path(args.get("run_id"))
-    scores, src = load_scores(run)
-    if scores is None:
-        raise ToolError(f"run {run.name!r} has no scores.json yet. Run "
-                        f"`/bench-qa {run.name}` in Claude Code (QA ends with scoring) or "
-                        f"`cd agentic_dev && python3 -m agentic_bench finalize {run.name}`.")
-    profiles = scores.get("profiles") or {}
-    profile = args.get("profile") or scores.get("default_profile") or (next(iter(profiles), None))
-    if profiles and profile not in profiles:
-        raise ToolError(f"unknown profile {profile!r}; available: {', '.join(profiles)}")
-    categories = [c for c in (scores.get("categories") or []) if isinstance(c, dict) and c.get("id")]
-    cat_ids = [c["id"] for c in categories]
+    scores = read_json(run / "scores.json")
+    if not isinstance(scores, dict):
+        raise ToolError(f"run {run.name!r} has no scores.json yet. Run `/bench-qa {run.name}` in Claude Code "
+                        f"(QA ends with scoring) or `cd agentic_dev && python3 -m agentic_bench finalize {run.name}`.")
+    names = scores.get("names") or {}
+    cats = list(names)
     techs = scores.get("technologies") or {}
-    if not cat_ids:  # derive from technologies when the category list is absent
-        for t in techs.values():
-            for cid in ((t or {}).get("categories") or {}):
-                if cid not in cat_ids:
-                    cat_ids.append(cid)
-    names = {c["id"]: c.get("name", c["id"]) for c in categories}
-
-    board = []
-    for tech, t in techs.items():
-        t = t or {}
-        board.append({"technology": tech, "overall": (t.get("overall") or {}).get(profile),
-                      "all_profiles": t.get("overall") or {}, "rank_default": t.get("rank")})
-    board.sort(key=lambda r: (r["overall"] is None, -(r["overall"] or 0.0)))
-    for i, r in enumerate(board):
-        r["rank"] = i + 1
-    matrix = {}
-    for tech, t in techs.items():
-        cats = (t or {}).get("categories") or {}
-        matrix[tech] = {cid: (cats.get(cid) or {}).get("score") if isinstance(cats.get(cid), dict)
-                        else cats.get(cid) for cid in cat_ids}
-
-    order = [r["technology"] for r in board]
-    weights = profiles.get(profile) or {}
-    lines = [f"Scores for run {run.name} ({src}{', calibrated' if scores.get('calibrated') else ''}); "
-             f"profile '{profile}' (default '{scores.get('default_profile')}'). Scale 0-10, higher is better.",
-             "", md_table(["rank", "technology", f"overall ({profile})"] +
-                          [p for p in profiles if p != profile],
-                          [[r["rank"], r["technology"], fmt_num(r["overall"])] +
-                           [fmt_num(r["all_profiles"].get(p)) for p in profiles if p != profile]
-                           for r in board]),
-             "", "Category matrix (weight in this profile in brackets):", "",
-             md_table(["category"] + order,
-                      [[f"{names.get(cid, cid)} [{weights.get(cid, 0)}]"] +
-                       [fmt_num(matrix[t].get(cid), 1) for t in order] for cid in cat_ids])]
+    rows = []
+    for i, r in enumerate(scores.get("ranking") or [], 1):
+        t = techs.get(r["technology"]) or {}
+        rows.append([i, r["technology"], fmt_num(r.get("overall"), 1)]
+                    + [fmt_num(((t.get("categories") or {}).get(c) or {}).get("score"), 1) for c in cats])
+    weights = scores.get("weights") or {}
+    lines = [f"Scores for run {run.name} (0-10, higher is better; weights: "
+             + ", ".join(f"{names[c]} {weights.get(c)}" for c in cats) + ")", "",
+             md_table(["rank", "technology", "overall"] + [names[c] for c in cats], rows)]
     if scores.get("warnings"):
         lines += ["", "Warnings:"] + [f"- {w}" for w in scores["warnings"]]
-    data = {"run_id": run.name, "source": src, "calibrated": scores.get("calibrated"),
-            "profile": profile, "default_profile": scores.get("default_profile"),
-            "profile_weights": weights, "leaderboard": board,
-            "categories": categories or [{"id": c} for c in cat_ids], "matrix": matrix,
-            "ranking": scores.get("ranking"), "warnings": scores.get("warnings") or []}
-    return "\n".join(lines), data
+    return "\n".join(lines), scores
 
 
 def tool_agentic_scorecard(args):
@@ -497,167 +384,66 @@ def tool_agentic_scorecard(args):
     if not isinstance(card, dict):
         rj = read_json(run / "run.json") or {}
         status = ((rj.get("qa") or {}).get("status") or {}).get(tech)
-        known = [t for t in tech_ids(rj)]
-        raise ToolError(f"no scorecard for {tech!r} in run {run.name!r} "
-                        f"(QA status: {status or 'not started'}; technologies: {', '.join(known) or '-'}). "
-                        f"Run `/bench-qa {run.name} {tech}` in Claude Code.")
-
+        raise ToolError(f"no scorecard for {tech!r} in run {run.name!r} (QA status: {status or 'not started'}; "
+                        f"technologies: {', '.join(tech_ids(rj)) or '-'}). Run `/bench-qa {run.name} {tech}` in Claude Code.")
     issues = [i for i in (card.get("issues") or []) if isinstance(i, dict)]
-    by_sev = {s: [] for s in SEVERITY_ORDER}
-    for i in issues:
-        by_sev.setdefault(str(i.get("severity", "info")), []).append(
-            {k: i.get(k) for k in ("category", "title", "details", "evidence")})
-    reqs = [r for r in (card.get("requirements") or []) if isinstance(r, dict)]
-    req_counts = {}
-    for r in reqs:
-        req_counts[r.get("status")] = req_counts.get(r.get("status"), 0) + 1
-    tests = [t for t in (card.get("tests_performed") or []) if isinstance(t, dict)]
-    test_counts = {}
-    for t in tests:
-        key = f"{t.get('kind')}:{t.get('result')}"
-        test_counts[key] = test_counts.get(key, 0) + 1
+    issues.sort(key=lambda i: SEVERITY_ORDER.index(i.get("severity")) if i.get("severity") in SEVERITY_ORDER else 99)
+    harness = read_json(qa_dir / "harness_results" / "summary.json") or {}
+    acc = harness.get("acceptance") or {}
     scores = card.get("scores") or {}
-    harness = read_json(qa_dir / "harness_results" / "summary.json")
-    acceptance = harness.get("acceptance") if isinstance(harness, dict) else None
-    final_scores, _ = load_scores(run)
-    final = (((final_scores or {}).get("technologies") or {}).get(tech) or {}) if final_scores else {}
-
     lines = [f"QA scorecard: {tech} in run {run.name}", "", str(card.get("summary", "")).strip(), ""]
-    if final.get("overall"):
-        lines.append("Overall (scores.json): " + ", ".join(
-            f"{p} {fmt_num(v)}" for p, v in final["overall"].items()) +
-            (f"; rank {final.get('rank')}" if final.get("rank") else ""))
-    if acceptance:
-        lines.append(f"Shared harness: {acceptance.get('passed', 0)}/{acceptance.get('total', 0)} passed, "
-                     f"{acceptance.get('failed', 0)} failed, {acceptance.get('errored', 0)} errored")
-    lines.append("Requirements: " + (", ".join(f"{k}={v}" for k, v in req_counts.items()) or "-"))
-    not_ok = [r for r in reqs if r.get("status") not in ("pass", "untestable")]
-    for r in not_ok:
-        lines.append(f"  - {r.get('id')}: {r.get('status')} — {r.get('evidence', '')}")
-    lines += ["", "QA scores:"]
-    lines.append(md_table(["category", "score", "confidence", "justification"],
-                          [[cid, fmt_num((s or {}).get("score"), 1), (s or {}).get("confidence", "-"),
-                            str((s or {}).get("justification", "")).replace("\n", " ")[:200]]
-                           for cid, s in scores.items() if isinstance(s, dict)]))
-    lines += ["", "Strengths:"] + [f"- {s}" for s in card.get("strengths") or []]
-    lines += ["", "Weaknesses:"] + [f"- {s}" for s in card.get("weaknesses") or []]
-    lines += ["", f"Issues ({len(issues)}):"]
-    for sev in list(by_sev):
-        for i in by_sev[sev]:
-            lines.append(f"- [{sev}] ({i.get('category')}) {i.get('title')}"
-                         + (f" — evidence: {i['evidence']}" if i.get("evidence") else ""))
-    probe = card.get("extensibility_probe") or {}
-    if probe:
-        lines += ["", f"Extensibility probe: attempted={probe.get('attempted')}, "
-                      f"succeeded={probe.get('succeeded')}, difficulty={probe.get('difficulty')} — "
-                      f"{probe.get('summary', '')}"]
-    if card.get("harness_disputes"):
-        lines += ["", "Harness disputes:"] + [f"- {d.get('test_id')}: {d.get('reason')}"
-                                             for d in card["harness_disputes"] if isinstance(d, dict)]
-    data = {"run_id": run.name, "technology": tech, "summary": card.get("summary"),
-            "strengths": card.get("strengths") or [], "weaknesses": card.get("weaknesses") or [],
-            "issues_by_severity": by_sev,
-            "issue_counts": {k: len(v) for k, v in by_sev.items()},
-            "scores": scores, "requirements_summary": req_counts,
-            "requirements_not_passing": not_ok, "tests_performed_summary": test_counts,
-            "extensibility_probe": probe, "harness_disputes": card.get("harness_disputes") or [],
-            "harness_acceptance": acceptance, "final": final or None,
-            "qa_report": rel(qa_dir / "QA_REPORT.md") if (qa_dir / "QA_REPORT.md").is_file() else None}
-    return "\n".join(lines), data
+    if acc.get("total"):
+        lines.append(f"Shared harness: {acc.get('passed', 0)}/{acc.get('total', 0)} passed, "
+                     f"{acc.get('failed', 0)} failed, {acc.get('errored', 0)} errored")
+    lines += ["", md_table(["category", "QA score", "justification"],
+                           [[c, fmt_num((s or {}).get("score"), 1), str((s or {}).get("justification", "")).replace("\n", " ")[:240]]
+                            for c, s in scores.items() if isinstance(s, dict)]), "", f"Issues ({len(issues)}):"]
+    lines += [f"- [{i.get('severity')}] ({i.get('category')}) {i.get('title')} — {i.get('evidence', '')}" for i in issues]
+    return "\n".join(lines), {"run_id": run.name, "technology": tech, "scorecard": card, "harness": harness}
 
 
 def tool_agentic_compare_runs(args):
-    run_ids = args.get("run_ids")
-    profile_arg = args.get("profile")
-    runs = []
-    for rid in run_ids:
+    ids = args.get("run_ids") or []
+    entries = []
+    for rid in ids:
         run = run_path(rid)
         rj = read_json(run / "run.json") or {}
-        scores, src = load_scores(run)
-        profile = profile_arg or (scores or {}).get("default_profile")
-        entry = {"run_id": run.name, "spec": (rj.get("spec") or {}).get("name"),
-                 "builder_model": (rj.get("build") or {}).get("model"),
-                 "qa_model": (rj.get("qa") or {}).get("model"),
-                 "scores_source": src, "profile": profile, "overall": {}, "build_cost_usd": {},
-                 "rank": {}}
+        scores = read_json(run / "scores.json") or {}
+        e = {"run_id": run.name, "spec": (rj.get("spec") or {}).get("name"),
+             "builder_model": (rj.get("build") or {}).get("model"), "qa_model": (rj.get("qa") or {}).get("model"),
+             "overall": {}, "tokens": {}}
         for tech in tech_ids(rj):
-            b = read_json(run / "builds" / tech / "build.json") if ID_RE.match(tech) else None
-            if isinstance(b, dict):
-                entry["build_cost_usd"][tech] = (b.get("totals") or {}).get("total_cost_usd")
-        if scores:
-            techs = scores.get("technologies") or {}
-            for tech, t in techs.items():
-                entry["overall"][tech] = ((t or {}).get("overall") or {}).get(profile)
-            ordered = sorted((t for t in entry["overall"] if entry["overall"][t] is not None),
-                             key=lambda t: -entry["overall"][t])
-            entry["rank"] = {t: i + 1 for i, t in enumerate(ordered)}
-        runs.append(entry)
-
-    all_techs = []
-    for e in runs:
-        for t in list(e["overall"]) + list(e["build_cost_usd"]):
-            if t not in all_techs:
-                all_techs.append(t)
-    specs = {e["spec"] for e in runs}
-    headers = ["technology"] + [f"{e['run_id']} ({e['builder_model'] or '?'}/{e['qa_model'] or '?'})"
-                                for e in runs]
-    lines = [f"Overall scores per technology across {len(runs)} run(s)"
-             + (f", profile '{profile_arg}'" if profile_arg else " (each run's default profile)")
-             + ". Columns: run (builder/QA model).", ""]
-    if len(specs) > 1:
-        lines.append(f"Note: runs use different specs ({', '.join(str(s) for s in specs)}); "
-                     "scores are relative within a run and not directly comparable across specs.\n")
-    lines.append(md_table(headers, [[t] + [
-        (f"{fmt_num(e['overall'].get(t))} (#{e['rank'][t]})" if t in e["rank"]
-         else fmt_num(e["overall"].get(t))) for e in runs] for t in all_techs]))
-    lines += ["", "Builder cost (USD):", "",
-              md_table(headers, [[t] + [fmt_num(e["build_cost_usd"].get(t)) for e in runs]
-                                 for t in all_techs])]
-    unscored = [e["run_id"] for e in runs if not e["scores_source"]]
-    if unscored:
-        lines.append(f"\nNot scored yet: {', '.join(unscored)}")
-    for e in runs:
-        if e["scores_source"] == "scores.preliminary.json":
-            lines.append(f"\n{e['run_id']}: using preliminary (uncalibrated) scores")
-    matrix = {t: {e["run_id"]: e["overall"].get(t) for e in runs} for t in all_techs}
-    return "\n".join(lines), {"runs": runs, "technologies": all_techs, "overall_matrix": matrix}
+            b = read_json(within(run / "builds", tech) / "build.json") or {}
+            e["tokens"][tech] = (b.get("totals") or {}).get("total_tokens")
+            e["overall"][tech] = ((scores.get("technologies") or {}).get(tech) or {}).get("overall")
+        entries.append(e)
+    techs = sorted({t for e in entries for t in e["overall"]})
+    rows = [[e["run_id"], e["spec"] or "-", e["builder_model"] or "-", e["qa_model"] or "-"]
+            + [f"{fmt_num(e['overall'].get(t), 1)} ({fmt_num(e['tokens'].get(t))} tok)" if t in e["overall"] else "-"
+               for t in techs] for e in entries]
+    text = md_table(["run", "spec", "builder", "QA"] + techs, rows)
+    if len({e["spec"] for e in entries}) > 1:
+        text += "\n\nNote: these runs use different specs; compare rankings, not absolute scores."
+    return text, {"runs": entries}
 
 
 def tool_agentic_rubric(args):
     path = agentic_dir() / "rubric" / "rubric.toml"
-    if tomllib is None:
-        raise ToolError("reading rubric.toml needs Python >= 3.11 (tomllib)")
     rubric = read_toml(path)
     if not isinstance(rubric, dict):
-        raise ToolError(f"{rel(path)} is missing or invalid TOML")
-    categories = [c for c in rubric.get("category") or [] if isinstance(c, dict)]
-    profiles = rubric.get("profiles") or {}
-    pnames = list(profiles)
-    lines = [f"Rubric v{rubric.get('version', '?')} ({rel(path)}); default profile "
-             f"'{rubric.get('default_profile')}'. Every category is scored 0-10; overall = "
-             "weighted mean per profile. Anchors: agentic_dev/rubric/RUBRIC.md.", ""]
-    lines.append(md_table(
-        ["category", "source", "summary"] + pnames,
-        [[f"{c.get('name', c.get('id'))} (`{c.get('id')}`)",
-          c.get("source", "?") + (f" {c['objective_weight']}" if c.get("objective_weight") is not None else ""),
-          c.get("summary", "")] + [str((profiles.get(p) or {}).get(c.get("id"), 0)) for p in pnames]
-         for c in categories]))
-    lines += ["", "Sources: qa = QA scorecard only; objective = computed from metrics; "
-                  "blend w = w*objective + (1-w)*qa."]
-    obj = rubric.get("objective") or {}
-    if obj:
-        lines.append("Objective parameters: " + ", ".join(f"{k}={v}" for k, v in obj.items()))
-    return "\n".join(lines), {"path": str(path), "version": rubric.get("version"),
-                              "default_profile": rubric.get("default_profile"),
-                              "objective": obj, "categories": categories, "profiles": profiles}
+        raise ToolError(f"cannot read {rel(path)}")
+    cats = rubric.get("category") or []
+    lines = [f"Rubric v{rubric.get('version', '?')} ({rel(path)}). Five categories, each 0-10; overall = "
+             f"weighted mean. Relative metrics: best = 10, -{rubric.get('points_per_doubling')} per doubling. "
+             "Anchors: agentic_dev/rubric/RUBRIC.md.", "",
+             md_table(["category", "name", "weight", "measured share", "summary"],
+                      [[c.get("id"), c.get("name"), c.get("weight"), c.get("measured"), c.get("summary", "")]
+                       for c in cats])]
+    return "\n".join(lines), rubric
 
 
 RUN_ID_SCHEMA = {"type": "string", "description": "Run id: a directory name under agentic_dev/runs/ "
                                                   "(see agentic_list_runs), e.g. 20261224-101500-log-analyzer."}
-PROFILE_SCHEMA = {"type": "string", "description": "Weight profile from rubric.toml, e.g. agentic_fit "
-                                                   "(default), production_quality, cost_sensitive, "
-                                                   "performance_critical."}
-
 TOOLS = {
     "list_suites": {
         "title": "List benchmark suites",
@@ -683,42 +469,34 @@ TOOLS = {
     "agentic_list_runs": {
         "title": "List agentic_dev runs",
         "description": "List agentic_dev benchmark runs (agentic_dev/runs/*/run.json), newest first: "
-                       "run id, spec, technologies, builder and QA model, build/QA statuses, whether "
-                       "final (or preliminary) scores exist and the ranking.",
+                       "run id, spec, technologies, builder and QA model, build/QA statuses and the "
+                       "ranking when scored.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
         "handler": tool_agentic_list_runs,
     },
     "agentic_run_status": {
         "title": "agentic_dev run status",
-        "description": "Detailed status of one agentic_dev run: run.json metadata, per-technology "
-                       "build status, delivery validity/problems and build.json totals (USD cost, "
-                       "turns, wall clock, tool errors, tokens), artifacts and self-added extensions, "
-                       "QA status per technology (scorecard present, shared-harness acceptance counts, "
-                       "QA session cost).",
+        "description": "Detailed status of one agentic_dev run: per technology the build status, "
+                       "delivery problems, builder tokens, tool calls, time, lines of code, tooling the "
+                       "builder added, clean-rebuild result, shared acceptance counts and QA status.",
         "inputSchema": {"type": "object", "properties": {"run_id": RUN_ID_SCHEMA},
                         "required": ["run_id"], "additionalProperties": False},
         "handler": tool_agentic_run_status,
     },
     "agentic_scores": {
         "title": "agentic_dev scores",
-        "description": "Leaderboard and category matrix of one agentic_dev run from scores.json "
-                       "(falls back to scores.preliminary.json): overall score per technology for the "
-                       "chosen weight profile (plus the other profiles) and the 0-10 score of every "
-                       "category (requirements completeness, correctness, robustness, performance, "
-                       "token cost, agent efficiency, ...).",
-        "inputSchema": {"type": "object", "properties": {"run_id": RUN_ID_SCHEMA,
-                                                         "profile": PROFILE_SCHEMA},
+        "description": "Ranking of one agentic_dev run from scores.json: overall score per technology "
+                       "and the 0-10 score of the five categories (correctness, robustness, performance, "
+                       "design & code quality, agent cost).",
+        "inputSchema": {"type": "object", "properties": {"run_id": RUN_ID_SCHEMA},
                         "required": ["run_id"], "additionalProperties": False},
         "handler": tool_agentic_scores,
     },
     "agentic_scorecard": {
         "title": "agentic_dev QA scorecard",
-        "description": "The QA agent's scorecard for one technology in one run "
-                       "(qa/<technology>/scorecard.json): verdict summary, strengths, weaknesses, "
-                       "issues grouped by severity (critical/major/minor/info), per-category QA "
-                       "scores with confidence and justification, requirement status counts and "
-                       "non-passing requirements, extensibility-probe outcome, harness disputes and "
-                       "shared-harness acceptance counts.",
+        "description": "The QA evaluator's scorecard for one technology in one run "
+                       "(qa/<technology>/scorecard.json): summary, QA scores with justifications, issues "
+                       "by severity (critical/major/minor) and shared-harness acceptance counts.",
         "inputSchema": {"type": "object", "properties": {
             "run_id": RUN_ID_SCHEMA,
             "technology": {"type": "string", "description": "Technology id as used in the run, e.g. python, go, rust."}},
@@ -727,22 +505,20 @@ TOOLS = {
     },
     "agentic_compare_runs": {
         "title": "Compare agentic_dev runs",
-        "description": "Side-by-side overall scores (and builder USD cost) per technology across "
-                       "several agentic_dev runs — e.g. the same spec built with different builder or "
-                       "QA models, or repeated runs to gauge variance. Uses each run's default "
-                       "profile unless one is given.",
+        "description": "Side-by-side overall scores and builder tokens per technology across "
+                       "several agentic_dev runs, e.g. the same spec built with different builder or QA "
+                       "models, or repeated runs to gauge variance.",
         "inputSchema": {"type": "object", "properties": {
             "run_ids": {"type": "array", "items": RUN_ID_SCHEMA, "minItems": 1, "maxItems": 20,
-                        "description": "Run ids to compare (2 or more recommended)."},
-            "profile": PROFILE_SCHEMA},
+                        "description": "Run ids to compare (2 or more recommended)."}},
             "required": ["run_ids"], "additionalProperties": False},
         "handler": tool_agentic_compare_runs,
     },
     "agentic_rubric": {
         "title": "agentic_dev scoring rubric",
-        "description": "The agentic_dev scoring rubric from agentic_dev/rubric/rubric.toml: every "
-                       "category (id, name, source qa/objective/blend, summary), the weight of each "
-                       "category in every profile, and the objective-scoring parameters.",
+        "description": "The agentic_dev scoring rubric from agentic_dev/rubric/rubric.toml: the five "
+                       "categories with weight, measured share and summary, and the relative-scoring "
+                       "parameters.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
         "handler": tool_agentic_rubric,
     },

@@ -18,40 +18,14 @@ RUBRIC_DIR = AGENTIC_DEV / "rubric"
 SPECS_DIR = AGENTIC_DEV / "specs"
 TECHNOLOGIES_DIR = AGENTIC_DEV / "technologies"
 HARNESS_LIB = AGENTIC_DEV / "harness_lib"
-DELIVERY_RULES = PACKAGE_DIR / "delivery_rules.py"
 REPO_ROOT = AGENTIC_DEV.parent
-
-# Container-side paths (docker sandbox mode of the harness runner).
-CONTAINER_WORKDIR = "/work"
-CONTAINER_PLUGINS_DIR = "/opt/agentic-bench/plugins"   # unused; nothing is mounted there
 
 DEFAULTS: dict[str, Any] = {
     "paths": {"runs_dir": "runs", "work_dir": "work"},
-    "build": {
-        "model": "opus",          # builder subagent model (sonnet | opus | haiku | fable)
-        "max_parallel": 5,        # builder subagents started at once
-    },
-    "qa": {
-        "model": "sonnet",        # QA subagent model, normally different from the builder's
-        "max_parallel": 3,
-        "run_calibration": True,
-        "repair_attempts": 2,
-    },
-    "sandbox": {                  # where the deterministic harness runs builds (phase B0)
-        "mode": "auto",           # auto | docker | local  (auto: docker if usable, else local)
-        "image": "agentic-bench:latest",
-        "network": "bridge",
-        "cpus": 4,
-        "memory": "8g",
-        "pass_env": [],
-    },
-    "harness": {
-        "setup_timeout_minutes": 20,
-        "build_timeout_minutes": 20,
-        "test_timeout_minutes": 15,
-        "acceptance_timeout_minutes": 20,
-        "perf_timeout_minutes": 20,
-    },
+    "build": {"model": "opus", "max_parallel": 5},
+    "qa": {"model": "sonnet", "max_parallel": 3},
+    "harness": {"build_timeout_minutes": 20, "test_timeout_minutes": 15,
+                "acceptance_timeout_minutes": 20, "perf_timeout_minutes": 20, "perf_scale": 1.0},
     "scoring": {"rubric": "rubric/rubric.toml"},
 }
 
@@ -108,7 +82,7 @@ def load_config(path: str | Path | None = None, overrides: list[str] | None = No
 
 
 def get(cfg: dict, dotted: str, default: Any = None) -> Any:
-    """`get(cfg, "build.prepare.max_turns")`."""
+    """`get(cfg, "build.model")`."""
     node: Any = cfg
     for key in dotted.split("."):
         if not isinstance(node, dict) or key not in node:

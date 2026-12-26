@@ -1,35 +1,24 @@
-# agentic_dev benchmark configuration, read by the workflow skills (/bench-run, /bench-qa)
-# and by the helper (python3 -m agentic_bench). Override per call: --set section.key=value.
+# agentic_dev configuration, read by the helper (python3 -m agentic_bench) that the
+# /bench-run and /bench-qa skills call. Override per call: --set section.key=value.
 
 [paths]
-runs_dir = "runs"              # measured outputs, written only by the helper (gitignored, hook-protected)
-work_dir = "work"              # where the benchmark subagents work (gitignored)
+runs_dir = "runs"          # measured outputs, written only by the helper (gitignored, hook-protected)
+work_dir = "work"          # where the subagents work (gitignored)
 
 [build]
-model = "opus"                 # default builder subagent model: sonnet | opus | haiku | fable
-max_parallel = 5               # builder subagents started at once (each one is a full build)
+model = "opus"             # default builder model: sonnet | opus | haiku | fable
+max_parallel = 5           # builders running at once
 
 [qa]
-model = "sonnet"               # default QA model, normally different from the builder model
-max_parallel = 3               # QA evaluator subagents running at once
-run_calibration = true         # phase C: compare all scorecards side by side
-repair_attempts = 2            # times the workflow asks an evaluator to fix an invalid scorecard
+model = "sonnet"           # default QA model, ideally different from the builder model
+max_parallel = 3           # evaluators running at once
 
-# Phase B0 runs every delivery's own scripts plus the shared harness, deterministically.
-[sandbox]
-mode = "auto"                  # auto | docker | local  (auto = docker if the image is usable, else local)
-image = "agentic-bench:latest" # build with `make image`
-network = "bridge"
-cpus = 4                       # per harness container
-memory = "8g"
-pass_env = []                  # host variables forwarded into harness containers
-
-[harness]
-setup_timeout_minutes = 20
+[harness]                  # the clean rebuild and the shared suites (no model)
 build_timeout_minutes = 20
 test_timeout_minutes = 15
 acceptance_timeout_minutes = 20
 perf_timeout_minutes = 20
+perf_scale = 1.0           # HARNESS_PERF_SCALE for the shared perf workload (same for every technology)
 
 [scoring]
-rubric = "rubric/rubric.toml"  # relative to agentic_dev/
+rubric = "rubric/rubric.toml"

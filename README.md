@@ -15,17 +15,16 @@ resource-limited container. See [core_language/README.md](core_language/README.m
 Benchmarks technologies (programming languages, for a start) for their **fit for agentic
 development**, as a Claude Code workflow run from this repository:
 
-1. `/bench-run <spec> <technologies> model=<m>`: you provide a requirements spec and the
+1. `/bench-run <spec> <technologies> model=<m>`: you give a requirements spec and the
    technologies to compare. Claude Code starts one isolated builder subagent per technology,
-   in parallel, and each develops the software completely separately and automatically, in one
-   shot. Builders may extend their own tooling with skills, packages and helper subagents.
-2. `/bench-qa <run_id> model=<m>`: a separate QA workflow, usually with a different model,
-   inspects every result. It writes one shared black-box acceptance suite from the spec, runs it
-   against a clean rebuild of every build, tests invalid input, weird behaviour and stress,
-   reviews the design and tries a change request. It rates each build 0–10 in 13 categories:
-   requirements completeness, correctness, robustness, performance, resource efficiency, code
-   quality, architecture, extensibility, tests, security, operability, token cost and agent
-   efficiency. The categories are combined into weighted overall scores.
+   in parallel. Each develops the software alone, automatically and in one shot, and may
+   extend its own tooling with skills, packages and helper subagents.
+2. `/bench-qa <run_id> model=<m>`: a separate QA workflow, usually on a different model.
+   It rebuilds every result from a clean copy and runs the spec's shared acceptance suite and
+   stress workload on it. Then one evaluator per technology tests invalid input, weird
+   behaviour and stress, and reviews the design. Each build is rated 0–10 in five categories:
+   correctness, robustness, performance, design & code quality, and agent cost (tokens). One
+   weighted overall score ranks the builds.
 
 See [agentic_dev/README.md](agentic_dev/README.md). An HTML overview and user manual can be
 generated locally as `MANUAL.html` (gitignored).
