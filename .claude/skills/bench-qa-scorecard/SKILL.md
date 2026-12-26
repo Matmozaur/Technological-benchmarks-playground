@@ -28,11 +28,11 @@ justification names the evidence: a command, a harness test id, a file:line.
 
 Rules:
 - `scores` has exactly `correctness`, `robustness`, `performance`, `design`.
-  Agent cost is measured, not judged.
-- Correctness and performance blend with measurements (acceptance pass rate,
-  shared perf metrics), so judge what the measurements miss: edge cases you
-  found, scaling, behaviour the suite doesn't cover. Don't just restate the
-  pass rate.
+  Builder cost is measured, not judged.
+- Your scores are reported next to the measurements (acceptance pass rate, shared
+  perf metrics), never mixed with them, so judge what the measurements miss: edge
+  cases you found, scaling, behaviour the suite doesn't cover. Don't just restate
+  the pass rate.
 - `issues`: every problem, with `severity` `critical` (wrong results on
   normal input, crashes, security holes, cheating), `major` (a requirement or
   important edge case fails, serious design flaw) or `minor`, and a `category`

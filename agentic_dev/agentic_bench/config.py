@@ -26,7 +26,7 @@ DEFAULTS: dict[str, Any] = {
     "qa": {"model": "sonnet", "max_parallel": 3},
     "harness": {"build_timeout_minutes": 20, "test_timeout_minutes": 15,
                 "acceptance_timeout_minutes": 20, "perf_timeout_minutes": 20, "perf_scale": 1.0},
-    "scoring": {"rubric": "rubric/rubric.toml"},
+    "report": {"rubric": "rubric/rubric.toml"},
 }
 
 

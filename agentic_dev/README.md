@@ -9,7 +9,7 @@ session in this repository.
 ```
 /bench-run log-analyzer python go rust model=opus        # build: one isolated subagent per technology
 /bench-qa  20261226-101500-log-analyzer model=sonnet     # grade: separately, ideally another model
-/bench-results 20261226-101500-log-analyzer              # what won, and why (free)
+/bench-results 20261226-101500-log-analyzer              # how they compare, and why (free)
 ```
 
 1. **Build.** `/bench-run` starts one `bench-builder` subagent per technology, in
@@ -21,8 +21,9 @@ session in this repository.
    and uses no model. Then one `bench-qa-evaluator` per technology attacks the
    program with invalid input, weird behaviour and stress, reviews the code, and
    writes a 0–10 scorecard with evidence.
-3. **Score.** `finalize` blends the measurements with the QA judgements into five
-   category scores and one weighted overall score, and writes `report.md`.
+3. **Report.** `finalize` puts every measurement and every QA score side by side,
+   compares each metric on its own, and writes `report.html` with charts. There are
+   no weights and no overall score.
 
 ```
 /bench-run ─► init ─► bench-builder × N ─► record-build
@@ -32,7 +33,7 @@ session in this repository.
 The orchestrating session never builds or grades anything itself. Everything that
 is measured rather than judged is done by a small stdlib helper,
 `python3 -m agentic_bench`, which never calls a model. Its jobs: workspaces, briefs,
-delivery checks, harness runs and scoring. Contracts:
+delivery checks, harness runs and the report. Contracts:
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Setup
@@ -67,7 +68,7 @@ session. Try the tiny spec first:
   tool uses and duration as it finishes.
 * `/bench-qa <run_id> [model=…] [tech …]` prepares and starts the evaluators (at
   most `qa.max_parallel`), records their scorecards (one repair round if a card is
-  invalid), then scores.
+  invalid), then writes the report.
 * `/bench-results [<run_id> …]` explains and compares results.
 * `/bench-new-spec` authors a new spec with its harness.
 
@@ -88,25 +89,35 @@ a one-line neutral hint and a `check` command. Any other name works generically
 
 A build must deliver `README.md` and `scripts/build.sh`, `test.sh`, `run.sh`. QA
 rebuilds from a clean copy, so a build that only works on the builder's machine
-scores 0 for measured correctness.
+gets a 0 % acceptance pass rate.
 
-## Scoring
+## The report
 
-Five categories, each 0–10 (weights in [rubric/rubric.toml](rubric/rubric.toml),
-anchors in [rubric/RUBRIC.md](rubric/RUBRIC.md)):
+`finalize` writes `report.html` (open it in a browser), `report.md` and
+`charts/*.svg`. Every metric is shown side by side for all technologies. There
+are **no weights, no overall score and no ranking**. The best value per metric is
+in bold, and costs and performance also show how many times worse than the best
+each technology is (`×1.8`).
 
-| Category | Weight | Source |
-| --- | ---: | --- |
-| Correctness | 35 | 70 % acceptance pass rate after a clean rebuild, 30 % QA |
-| Robustness | 20 | QA: invalid, hostile and weird input, failure modes |
-| Performance | 15 | 70 % shared stress workload (relative), 30 % QA |
-| Design & code quality | 15 | QA: code review |
-| Agent cost | 15 | builder tokens relative to the cheapest working build |
+| Group | Metrics |
+| --- | --- |
+| Correctness | delivery contract met, clean rebuild, own tests pass, shared acceptance pass rate |
+| Acceptance tests by tag | pass rate per test tag: functional, edge case, invalid input, robustness, … |
+| QA evaluation | the evaluator's 0–10 scores for correctness, robustness, performance and design; issues found by severity |
+| Builder agent | tokens, tool calls, time, lines of code, skills/agents it added |
+| Performance | every metric of the spec's stress workload (wall time, peak memory, memory growth, start-up, …) |
 
-Relative metrics give the best technology in the run 10 points. Each doubling
-against the best costs 2.5 points. A build that fails its clean rebuild gets at
-most 4 points for cost. The overall score is the weighted mean.
-`python3 -m agentic_bench finalize <run_id>` rescores a run for free after a rubric change.
+Charts (light and dark mode, hover for exact values and ratios):
+
+* pass rate, overall and by test tag;
+* QA scores and issue counts;
+* builder tokens, tool calls, time and lines of code;
+* cost against correctness: tokens vs pass rate;
+* one panel per performance metric.
+
+Each technology keeps one color in every chart. QA anchors are in
+[rubric/RUBRIC.md](rubric/RUBRIC.md). `python3 -m agentic_bench finalize <run_id>`
+regenerates the report for free.
 
 ## Fairness and isolation
 
@@ -126,7 +137,8 @@ most 4 points for cost. The overall score is the weighted mean.
 | `runs/<id>/run.json`, `spec/` | Run metadata and statuses; frozen spec |
 | `runs/<id>/builds/<tech>/build.json` | Delivery check, tokens, tool calls, time, LOC, self-added tooling |
 | `runs/<id>/qa/<tech>/` | `harness_results/`, `scorecard.json`, `QA_REPORT.md`, `evidence/`, `qa.json` |
-| `runs/<id>/scores.json`, `report.md` | Scores and the readable report |
+| `runs/<id>/results.json` | Every metric per technology, with best values and ratios |
+| `runs/<id>/report.html`, `report.md`, `charts/` | The report with charts |
 | `work/<id>/` | Agent workspaces, QA copies, briefs |
 
 Both trees are gitignored.
@@ -137,8 +149,7 @@ Both trees are gitignored.
   small differences.
 * **QA scores are judgements**, anchored and evidence-backed. A QA model different
   from the builder model reduces self-preference bias.
-* **Relative scores compare within a run**; absolute numbers live in `build.json`
-  and `perf.json`.
+* **Ratios compare within a run**; compare absolute values across runs of the same spec.
 * **Usage** is what Claude Code reports per subagent (tokens, tool uses, duration).
   There is no per-subagent USD figure; check `/cost` or your console.
 * **Parallel builders share one machine.** Durations include contention;

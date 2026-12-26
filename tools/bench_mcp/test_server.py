@@ -24,20 +24,15 @@ SERVER = HERE / "server.py"
 REAL_RUBRIC = HERE.parent.parent / "agentic_dev" / "rubric" / "rubric.toml"
 
 FALLBACK_RUBRIC = """
-version = "2.0"
-points_per_doubling = 2.5
+version = "3.0"
 [[category]]
 id = "correctness"
 name = "Correctness"
-weight = 35
-measured = 0.7
 summary = "Does it do what the spec says?"
 [[category]]
-id = "cost"
-name = "Agent cost"
-weight = 15
-measured = 1.0
-summary = "Builder tokens."
+id = "design"
+name = "Design & code quality"
+summary = "Code review."
 """
 
 RUN1 = "20261224-101500-wordfreq"
@@ -73,16 +68,19 @@ def scorecard(tech):
     }
 
 
-def scores_json(run_id, overall):
-    ranking = sorted(overall, key=lambda t: -overall[t])
-    techs = {t: {"overall": v, "categories": {
-        "correctness": {"score": v, "measured": v, "qa": v},
-        "cost": {"score": 10 - v / 2, "measured": 10 - v / 2, "qa": None}}, "facts": {}}
-        for t, v in overall.items()}
-    return {"schema_version": "2.0", "run_id": run_id, "weights": {"correctness": 35, "cost": 15},
-            "names": {"correctness": "Correctness", "cost": "Agent cost"},
-            "ranking": [{"technology": t, "overall": overall[t]} for t in ranking],
-            "technologies": techs, "warnings": ["single QA model"]}
+def results_json(run_id, rates, tokens):
+    techs = list(rates)
+    best_rate = [t for t in techs if rates[t] == max(rates.values())]
+    best_tok = [t for t in techs if tokens[t] == min(tokens.values())]
+    return {"schema_version": "3.0", "run_id": run_id, "technologies": techs,
+            "groups": ["Correctness", "Builder agent"], "warnings": ["single QA model"],
+            "metrics": [
+                {"id": "acceptance_pass_rate", "name": "Shared acceptance tests passed", "group": "Correctness",
+                 "unit": "%", "better": "higher", "values": rates, "best": best_rate, "ratio": {},
+                 "detail": {t: f"{round(v * 0.4)}/40" for t, v in rates.items()}},
+                {"id": "tokens", "name": "Builder tokens", "group": "Builder agent", "unit": "tokens",
+                 "better": "lower", "values": tokens, "best": best_tok,
+                 "ratio": {t: round(v / min(tokens.values()), 2) for t, v in tokens.items()}}]}
 
 
 def make_fake_repo(root: Path) -> None:
@@ -114,8 +112,8 @@ def make_fake_repo(root: Path) -> None:
     else:
         (ad / "rubric" / "rubric.toml").write_text(FALLBACK_RUBRIC)
     runs = ad / "runs"
-    for run_id, model, overall in ((RUN1, "opus", {"python": 7.5, "go": 8.1}),
-                                   (RUN2, "sonnet", {"python": 6.9, "go": 7.0})):
+    for run_id, model, rates in ((RUN1, "opus", {"python": 87.5, "go": 95.0}),
+                                 (RUN2, "sonnet", {"python": 80.0, "go": 70.0})):
         run = runs / run_id
         write_json(run / "run.json", {
             "schema_version": "1.0", "run_id": run_id, "created_at": "2026-12-24T10:15:00+00:00",
@@ -134,7 +132,8 @@ def make_fake_repo(root: Path) -> None:
                        {"build": {"ran": True, "exit_code": 0},
                         "acceptance": {"ran": True, "exit_code": 0, "total": 40, "passed": 35,
                                        "failed": 4, "errored": 1, "skipped": 0}})
-        write_json(run / "scores.json", scores_json(run_id, overall))
+        write_json(run / "results.json", results_json(run_id, rates, {"python": 300000, "go": 450000}))
+        (run / "report.html").write_text("<html></html>")
     # A run that only just started: run.json, nothing else. And junk that is not a run.
     write_json(runs / RUN_PARTIAL / "run.json", {
         "run_id": RUN_PARTIAL, "spec": {"name": "partial"},
@@ -248,7 +247,7 @@ class ProtocolTests(ServerTestBase):
         tools = result_of(self.server.request("tools/list"))["tools"]
         names = {t["name"] for t in tools}
         self.assertEqual(names, {"list_suites", "core_language_results", "agentic_list_runs",
-                                 "agentic_run_status", "agentic_scores", "agentic_scorecard",
+                                 "agentic_run_status", "agentic_results", "agentic_scorecard",
                                  "agentic_compare_runs", "agentic_rubric"})
         for t in tools:
             self.assertEqual(t["inputSchema"]["type"], "object", t["name"])
@@ -302,7 +301,7 @@ class ToolTests(ServerTestBase):
         self.assertEqual(set(by_name), {"core_language", "agentic_dev"})
         self.assertTrue(by_name["core_language"]["results"]["summary_json"])
         self.assertEqual(by_name["agentic_dev"]["results"]["runs"], 3)
-        self.assertEqual(by_name["agentic_dev"]["results"]["scored_runs"], 2)
+        self.assertEqual(by_name["agentic_dev"]["results"]["reported_runs"], 2)
         self.assertIn("core_language", text)
 
     def test_core_language_results(self):
@@ -329,12 +328,13 @@ class ToolTests(ServerTestBase):
         r1 = next(r for r in data["runs"] if r["run_id"] == RUN1)
         self.assertEqual(r1["technologies"], ["python", "go"])
         self.assertEqual((r1["builder_model"], r1["qa_model"]), ("opus", "sonnet"))
-        self.assertTrue(r1["has_scores"])
-        self.assertEqual([e["technology"] for e in r1["ranking"]], ["go", "python"])
+        self.assertTrue(r1["has_results"])
+        self.assertTrue(r1["report"].endswith("report.html"))
+        self.assertNotIn("ranking", r1)
         partial = data["runs"][0]
-        self.assertFalse(partial["has_scores"])
+        self.assertFalse(partial["has_results"])
         self.assertIsNone(partial["qa_model"])
-        self.assertIn("not scored", text)
+        self.assertIn("not finalized", text)
 
     def test_agentic_run_status(self):
         text, data = self.tool("agentic_run_status", {"run_id": RUN1})
@@ -356,14 +356,19 @@ class ToolTests(ServerTestBase):
         text, _ = self.tool("agentic_run_status", {"run_id": "20000101-000000-nope"}, expect_error=True)
         self.assertIn("not found", text)
 
-    def test_agentic_scores(self):
-        text, data = self.tool("agentic_scores", {"run_id": RUN1})
-        self.assertEqual([r["technology"] for r in data["ranking"]], ["go", "python"])
-        self.assertEqual(data["technologies"]["go"]["categories"]["correctness"]["score"], 8.1)
-        self.assertIn("Correctness 35", text)
+    def test_agentic_results(self):
+        text, data = self.tool("agentic_results", {"run_id": RUN1})
+        self.assertEqual(data["technologies"], ["python", "go"])
+        self.assertIn("no weights, no overall score, no ranking", text)
+        self.assertIn("**95.00% (38/40)**", text)
+        self.assertIn("450000 x1.5", text)
+        self.assertIn("report.html", text)
         self.assertIn("single QA model", text)
-        text, _ = self.tool("agentic_scores", {"run_id": RUN_PARTIAL}, expect_error=True)
-        self.assertIn("no scores", text)
+        _, data = self.tool("agentic_results", {"run_id": RUN1, "group": "Builder agent"})
+        self.assertEqual([m["id"] for m in data["metrics"]], ["tokens"])
+        self.tool("agentic_results", {"run_id": RUN1, "group": "nope"}, expect_error=True)
+        text, _ = self.tool("agentic_results", {"run_id": RUN_PARTIAL}, expect_error=True)
+        self.assertIn("no results", text)
 
     def test_agentic_scorecard(self):
         text, data = self.tool("agentic_scorecard", {"run_id": RUN1, "technology": "python"})
@@ -378,11 +383,13 @@ class ToolTests(ServerTestBase):
     def test_agentic_compare_runs(self):
         text, data = self.tool("agentic_compare_runs", {"run_ids": [RUN1, RUN2, RUN_PARTIAL]})
         by_run = {e["run_id"]: e for e in data["runs"]}
-        self.assertEqual(by_run[RUN1]["overall"]["go"], 8.1)
-        self.assertEqual(by_run[RUN2]["overall"]["go"], 7.0)
-        self.assertIsNone(by_run[RUN_PARTIAL]["overall"]["rust"])
-        self.assertEqual(by_run[RUN1]["tokens"]["python"], 300000)
+        self.assertEqual(data["metric"], "acceptance_pass_rate")
+        self.assertEqual(by_run[RUN1]["values"]["go"], 95.0)
+        self.assertEqual(by_run[RUN2]["values"]["go"], 70.0)
+        self.assertIsNone(by_run[RUN_PARTIAL]["values"]["rust"])
         self.assertIn("different specs", text)
+        _, data = self.tool("agentic_compare_runs", {"run_ids": [RUN1], "metric": "tokens"})
+        self.assertEqual(data["runs"][0]["values"]["python"], 300000)
 
     def test_agentic_rubric(self):
         try:
@@ -392,8 +399,8 @@ class ToolTests(ServerTestBase):
         text, data = self.tool("agentic_rubric")
         ids = [c["id"] for c in data["category"]]
         self.assertIn("correctness", ids)
-        self.assertIn("cost", ids)
-        self.assertIn("Five categories", text)
+        self.assertIn("design", ids)
+        self.assertIn("Nothing is weighted", text)
 
 
 class EmptyRepoTests(ServerTestBase):
@@ -411,7 +418,7 @@ class EmptyRepoTests(ServerTestBase):
         res = result_of(self.server.call("agentic_list_runs"))
         self.assertFalse(res["isError"])
         self.assertEqual(res["structuredContent"]["runs"], [])
-        res = result_of(self.server.call("agentic_scores", {"run_id": "x"}))
+        res = result_of(self.server.call("agentic_results", {"run_id": "x"}))
         self.assertTrue(res["isError"])
         res = result_of(self.server.call("agentic_rubric"))
         self.assertTrue(res["isError"])

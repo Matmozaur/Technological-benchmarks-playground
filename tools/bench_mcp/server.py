@@ -207,8 +207,8 @@ def tool_list_suites(args):
                 results["tasks"] = sorted((summary.get("results") or {}).keys())
         if d.resolve() == agentic_dir().resolve():
             ids = list_run_ids()
-            scored = [r for r in ids if (runs_dir() / r / "scores.json").is_file()]
-            results = {"runs_dir": rel(runs_dir()), "runs": len(ids), "scored_runs": len(scored),
+            reported = [r for r in ids if (runs_dir() / r / "results.json").is_file()]
+            results = {"runs_dir": rel(runs_dir()), "runs": len(ids), "reported_runs": len(reported),
                        "latest_run": ids[-1] if ids else None}
         entry["results"] = results or None
         suites.append(entry)
@@ -219,7 +219,7 @@ def tool_list_suites(args):
         if not r:
             res_txt = "no results yet"
         elif "runs" in r:
-            res_txt = f"{r['runs']} run(s), {r['scored_runs']} scored, latest {r['latest_run'] or '-'}"
+            res_txt = f"{r['runs']} run(s), {r['reported_runs']} reported, latest {r['latest_run'] or '-'}"
         else:
             res_txt = (f"{r['files']} result file(s)"
                        + (f", summary.json generated {r.get('generated') or r.get('updated')}"
@@ -287,15 +287,15 @@ def tool_core_language_results(args):
 def _run_overview(run_id: str):
     run = run_path(run_id)
     rj = read_json(run / "run.json") or {}
-    scores = read_json(run / "scores.json")
+    results = read_json(run / "results.json")
     return {
         "run_id": run_id, "spec": (rj.get("spec") or {}).get("name"), "created_at": rj.get("created_at"),
         "technologies": tech_ids(rj), "builder_model": (rj.get("build") or {}).get("model"),
         "qa_model": (rj.get("qa") or {}).get("model"),
         "build_status": (rj.get("build") or {}).get("status") or {},
         "qa_status": (rj.get("qa") or {}).get("status") or {},
-        "has_scores": isinstance(scores, dict),
-        "ranking": (scores or {}).get("ranking") if isinstance(scores, dict) else None,
+        "has_results": isinstance(results, dict),
+        "report": rel(run / "report.html") if (run / "report.html").is_file() else None,
     }
 
 
@@ -311,10 +311,9 @@ def tool_agentic_list_runs(args):
         return ", ".join(f"{k}={v}" for k, v in d.items()) or "-"
     rows = []
     for r in runs:
-        ranking = ", ".join(f"{e['technology']} {fmt_num(e.get('overall'), 1)}" for e in r["ranking"] or [])
         rows.append([r["run_id"], r["spec"] or "-", r["builder_model"] or "-", r["qa_model"] or "-",
-                     statuses(r["build_status"]), statuses(r["qa_status"]), ranking or "not scored"])
-    text = md_table(["run", "spec", "builder", "QA", "build", "QA status", "ranking"], rows)
+                     statuses(r["build_status"]), statuses(r["qa_status"]), r["report"] or "not finalized"])
+    text = md_table(["run", "spec", "builder", "QA", "build", "QA status", "report"], rows)
     return text, {"runs_dir": str(runs_dir()), "runs": runs}
 
 
@@ -337,7 +336,7 @@ def tool_agentic_run_status(args):
                       "qa_status": ov["qa_status"].get(tech), "scorecard_valid": q.get("scorecard_valid"),
                       "qa_tokens": (q.get("totals") or {}).get("total_tokens")})
     lines = [f"Run {run.name}: spec {ov['spec']}, builder {ov['builder_model']}, QA {ov['qa_model'] or '-'}; "
-             f"scores: {'yes' if ov['has_scores'] else 'not yet'}", "",
+             f"report: {ov['report'] or 'not yet'}", "",
              md_table(["technology", "build", "delivery ok", "tokens", "tool calls", "minutes", "LOC",
                        "clean rebuild", "acceptance", "QA"],
                       [[t["technology"], t["build_status"] or "-", fmt_num(t["delivery_valid"]), fmt_num(t["tokens"]),
@@ -353,27 +352,46 @@ def tool_agentic_run_status(args):
     return "\n".join(lines), {**ov, "technologies": techs}
 
 
-def tool_agentic_scores(args):
+def _load_results(run):
+    results = read_json(run / "results.json")
+    if not isinstance(results, dict):
+        raise ToolError(f"run {run.name!r} has no results.json yet. Run `/bench-qa {run.name}` in Claude Code "
+                        f"(QA ends with the report) or `cd agentic_dev && python3 -m agentic_bench finalize {run.name}`.")
+    return results
+
+
+def _cell(m, t):
+    v = m["values"].get(t)
+    text = fmt_num(v, 2) if not isinstance(v, bool) else ("yes" if v else "no")
+    if m.get("unit") and v is not None and not isinstance(v, bool):
+        text += "%" if m["unit"] == "%" else ("" if m["unit"] in ("tokens", "lines") else f" {m['unit']}")
+    if (m.get("detail") or {}).get(t):
+        text += f" ({m['detail'][t]})"
+    if t in (m.get("best") or []) and len(m["best"]) < len(m["values"]):
+        text = f"**{text}**"
+    elif t in (m.get("ratio") or {}) and m["ratio"][t] != 1:
+        text += f" x{m['ratio'][t]:g}"
+    return text
+
+
+def tool_agentic_results(args):
     run = run_path(args.get("run_id"))
-    scores = read_json(run / "scores.json")
-    if not isinstance(scores, dict):
-        raise ToolError(f"run {run.name!r} has no scores.json yet. Run `/bench-qa {run.name}` in Claude Code "
-                        f"(QA ends with scoring) or `cd agentic_dev && python3 -m agentic_bench finalize {run.name}`.")
-    names = scores.get("names") or {}
-    cats = list(names)
-    techs = scores.get("technologies") or {}
-    rows = []
-    for i, r in enumerate(scores.get("ranking") or [], 1):
-        t = techs.get(r["technology"]) or {}
-        rows.append([i, r["technology"], fmt_num(r.get("overall"), 1)]
-                    + [fmt_num(((t.get("categories") or {}).get(c) or {}).get("score"), 1) for c in cats])
-    weights = scores.get("weights") or {}
-    lines = [f"Scores for run {run.name} (0-10, higher is better; weights: "
-             + ", ".join(f"{names[c]} {weights.get(c)}" for c in cats) + ")", "",
-             md_table(["rank", "technology", "overall"] + [names[c] for c in cats], rows)]
-    if scores.get("warnings"):
-        lines += ["", "Warnings:"] + [f"- {w}" for w in scores["warnings"]]
-    return "\n".join(lines), scores
+    results = _load_results(run)
+    techs = results.get("technologies") or []
+    group = args.get("group")
+    metrics = [m for m in results.get("metrics") or [] if not group or m.get("group") == group]
+    if group and not metrics:
+        raise ToolError(f"no metrics in group {group!r}; groups: {', '.join(results.get('groups') or [])}")
+    rows = [[m["group"], m["name"], {"higher": "higher", "lower": "lower"}.get(m.get("better") or "", "")]
+            + [_cell(m, t) for t in techs] for m in metrics]
+    lines = [f"Results of run {run.name}: every metric compared on its own (no weights, no overall score, "
+             "no ranking). Bold = best; xN = N times worse than the best.", "",
+             md_table(["group", "metric", "better"] + techs, rows)]
+    if (run / "report.html").is_file():
+        lines += ["", f"Report with charts: {rel(run / 'report.html')}"]
+    if results.get("warnings"):
+        lines += ["", "Warnings:"] + [f"- {w}" for w in results["warnings"]]
+    return "\n".join(lines), {**results, "metrics": metrics}
 
 
 def tool_agentic_scorecard(args):
@@ -404,27 +422,25 @@ def tool_agentic_scorecard(args):
 
 def tool_agentic_compare_runs(args):
     ids = args.get("run_ids") or []
+    mid = args.get("metric") or "acceptance_pass_rate"
     entries = []
     for rid in ids:
         run = run_path(rid)
         rj = read_json(run / "run.json") or {}
-        scores = read_json(run / "scores.json") or {}
+        results = read_json(run / "results.json") or {}
+        m = next((x for x in results.get("metrics") or [] if x.get("id") == mid), None)
         e = {"run_id": run.name, "spec": (rj.get("spec") or {}).get("name"),
              "builder_model": (rj.get("build") or {}).get("model"), "qa_model": (rj.get("qa") or {}).get("model"),
-             "overall": {}, "tokens": {}}
-        for tech in tech_ids(rj):
-            b = read_json(within(run / "builds", tech) / "build.json") or {}
-            e["tokens"][tech] = (b.get("totals") or {}).get("total_tokens")
-            e["overall"][tech] = ((scores.get("technologies") or {}).get(tech) or {}).get("overall")
+             "metric": mid, "values": {t: (m["values"].get(t) if m else None) for t in tech_ids(rj)},
+             "cells": {t: (_cell(m, t) if m else "-") for t in tech_ids(rj)}}
         entries.append(e)
-    techs = sorted({t for e in entries for t in e["overall"]})
+    techs = sorted({t for e in entries for t in e["values"]})
     rows = [[e["run_id"], e["spec"] or "-", e["builder_model"] or "-", e["qa_model"] or "-"]
-            + [f"{fmt_num(e['overall'].get(t), 1)} ({fmt_num(e['tokens'].get(t))} tok)" if t in e["overall"] else "-"
-               for t in techs] for e in entries]
-    text = md_table(["run", "spec", "builder", "QA"] + techs, rows)
+            + [e["cells"].get(t, "-") for t in techs] for e in entries]
+    text = f"Metric `{mid}` across runs (bold = best within its run).\n\n" + md_table(["run", "spec", "builder", "QA"] + techs, rows)
     if len({e["spec"] for e in entries}) > 1:
-        text += "\n\nNote: these runs use different specs; compare rankings, not absolute scores."
-    return text, {"runs": entries}
+        text += "\n\nNote: these runs use different specs, so absolute values are not comparable."
+    return text, {"metric": mid, "runs": entries}
 
 
 def tool_agentic_rubric(args):
@@ -433,12 +449,10 @@ def tool_agentic_rubric(args):
     if not isinstance(rubric, dict):
         raise ToolError(f"cannot read {rel(path)}")
     cats = rubric.get("category") or []
-    lines = [f"Rubric v{rubric.get('version', '?')} ({rel(path)}). Five categories, each 0-10; overall = "
-             f"weighted mean. Relative metrics: best = 10, -{rubric.get('points_per_doubling')} per doubling. "
-             "Anchors: agentic_dev/rubric/RUBRIC.md.", "",
-             md_table(["category", "name", "weight", "measured share", "summary"],
-                      [[c.get("id"), c.get("name"), c.get("weight"), c.get("measured"), c.get("summary", "")]
-                       for c in cats])]
+    lines = [f"QA rubric v{rubric.get('version', '?')} ({rel(path)}): the four criteria the QA evaluator scores "
+             "0-10 (anchors in agentic_dev/rubric/RUBRIC.md). Nothing is weighted or combined; the report shows "
+             "these next to the measured metrics.", "",
+             md_table(["criterion", "name", "summary"], [[c.get("id"), c.get("name"), c.get("summary", "")] for c in cats])]
     return "\n".join(lines), rubric
 
 
@@ -470,7 +484,7 @@ TOOLS = {
         "title": "List agentic_dev runs",
         "description": "List agentic_dev benchmark runs (agentic_dev/runs/*/run.json), newest first: "
                        "run id, spec, technologies, builder and QA model, build/QA statuses and the "
-                       "ranking when scored.",
+                       "report path once finalized.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
         "handler": tool_agentic_list_runs,
     },
@@ -483,14 +497,19 @@ TOOLS = {
                         "required": ["run_id"], "additionalProperties": False},
         "handler": tool_agentic_run_status,
     },
-    "agentic_scores": {
-        "title": "agentic_dev scores",
-        "description": "Ranking of one agentic_dev run from scores.json: overall score per technology "
-                       "and the 0-10 score of the five categories (correctness, robustness, performance, "
-                       "design & code quality, agent cost).",
-        "inputSchema": {"type": "object", "properties": {"run_id": RUN_ID_SCHEMA},
-                        "required": ["run_id"], "additionalProperties": False},
-        "handler": tool_agentic_scores,
+    "agentic_results": {
+        "title": "agentic_dev results",
+        "description": "Every metric of one agentic_dev run from results.json, compared across technologies "
+                       "on its own (no weights, no overall score, no ranking): shared acceptance pass rate "
+                       "(overall and per test tag), clean rebuild, QA scores and issue counts, builder "
+                       "tokens, tool calls, time and lines of code, and every stress-workload metric, with "
+                       "the best value marked and the ratio to the best.",
+        "inputSchema": {"type": "object", "properties": {
+            "run_id": RUN_ID_SCHEMA,
+            "group": {"type": "string", "description": "Only one group: Correctness, Acceptance tests by tag, "
+                                                       "QA evaluation, Builder agent or Performance."}},
+            "required": ["run_id"], "additionalProperties": False},
+        "handler": tool_agentic_results,
     },
     "agentic_scorecard": {
         "title": "agentic_dev QA scorecard",
@@ -505,20 +524,22 @@ TOOLS = {
     },
     "agentic_compare_runs": {
         "title": "Compare agentic_dev runs",
-        "description": "Side-by-side overall scores and builder tokens per technology across "
-                       "several agentic_dev runs, e.g. the same spec built with different builder or QA "
-                       "models, or repeated runs to gauge variance.",
+        "description": "One metric per technology side by side across several agentic_dev runs, e.g. "
+                       "the same spec built with different builder or QA models, or repeated runs to gauge "
+                       "variance. Default metric: acceptance_pass_rate.",
         "inputSchema": {"type": "object", "properties": {
             "run_ids": {"type": "array", "items": RUN_ID_SCHEMA, "minItems": 1, "maxItems": 20,
-                        "description": "Run ids to compare (2 or more recommended)."}},
+                        "description": "Run ids to compare (2 or more recommended)."},
+            "metric": {"type": "string", "description": "Metric id from results.json, e.g. acceptance_pass_rate, "
+                                                        "tokens, tool_calls, minutes, qa_robustness, issues_critical, "
+                                                        "perf_peak_rss_mb."}},
             "required": ["run_ids"], "additionalProperties": False},
         "handler": tool_agentic_compare_runs,
     },
     "agentic_rubric": {
-        "title": "agentic_dev scoring rubric",
-        "description": "The agentic_dev scoring rubric from agentic_dev/rubric/rubric.toml: the five "
-                       "categories with weight, measured share and summary, and the relative-scoring "
-                       "parameters.",
+        "title": "agentic_dev QA rubric",
+        "description": "The QA rubric from agentic_dev/rubric/rubric.toml: the four criteria the QA "
+                       "evaluator scores 0-10 (correctness, robustness, performance, design), with summaries.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
         "handler": tool_agentic_rubric,
     },
@@ -602,9 +623,9 @@ def handle_request(method, params):
                                "version": SERVER_VERSION},
                 "instructions": "Read-only access to this repo's benchmark results. Start with "
                                 "list_suites; core_language_results for the cross-language perf suite; "
-                                "agentic_list_runs -> agentic_run_status / agentic_scores / "
+                                "agentic_list_runs -> agentic_run_status / agentic_results / "
                                 "agentic_scorecard / agentic_compare_runs for agentic_dev runs; "
-                                "agentic_rubric explains the scoring categories."}
+                                "agentic_rubric lists the QA criteria."}
     if method == "ping":
         return {}
     if method == "tools/list":

@@ -14,12 +14,12 @@ and never writes anything.
 | ---- | --------- | ------------ |
 | `list_suites` | — | Every suite (dir with `README.md` + a runner) and what results it has |
 | `core_language_results` | `task?` | `core_language/results/summary.json`: per task, languages by mean time with ratio to the fastest (`task: "concurrency"` = small + large) |
-| `agentic_list_runs` | — | `agentic_dev/runs/*/run.json`: spec, technologies, builder/QA model, statuses, scores present, ranking |
+| `agentic_list_runs` | — | `agentic_dev/runs/*/run.json`: spec, technologies, builder/QA model, statuses, report path |
 | `agentic_run_status` | `run_id` | `run.json` + `builds/<tech>/build.json` (tokens, tool calls, time, LOC, added tooling), delivery problems, clean rebuild, acceptance counts, QA status |
-| `agentic_scores` | `run_id` | `scores.json`: ranking and the five category scores |
+| `agentic_results` | `run_id`, `group?` | `results.json`: every metric per technology, best marked, ratio to the best (no weights, no ranking) |
 | `agentic_scorecard` | `run_id`, `technology` | `qa/<tech>/scorecard.json`: summary, QA scores with justifications, issues by severity, acceptance counts |
-| `agentic_compare_runs` | `run_ids[]` | Overall score and builder tokens per technology side by side across runs (e.g. same spec, different models) |
-| `agentic_rubric` | — | `agentic_dev/rubric/rubric.toml`: the five categories, weights and measured shares |
+| `agentic_compare_runs` | `run_ids[]`, `metric?` | One metric (default `acceptance_pass_rate`) per technology side by side across runs |
+| `agentic_rubric` | — | `agentic_dev/rubric/rubric.toml`: the four QA criteria |
 
 Every result has a Markdown `text` block (tables) plus the full data as
 `structuredContent`. Missing or partial files give a clear message instead of a
@@ -30,7 +30,7 @@ tool, or a `run_id`/`technology` that is not a single safe path component (no
 `..`, no `/`) get JSON-RPC error `-32602`. Unknown methods get `-32601`.
 
 The data formats are defined in [`agentic_dev/docs/ARCHITECTURE.md`](../../agentic_dev/docs/ARCHITECTURE.md)
-(§4 run layout, §8 scorecard, §9.4 scores.json) and in
+(§4 run layout, §8 scorecard, §9.2 results.json) and in
 [`core_language/bench/run_benchmarks.py`](../../core_language/bench/run_benchmarks.py) (summary.json).
 
 ## Registration

@@ -8,7 +8,7 @@ working inside it.
 | Suite | What it compares | Entry point |
 | ----- | ---------------- | ----------- |
 | [`core_language/`](core_language/) | Raw compute performance of C, C++, Rust, Go, Java, Python and Mojo on identical tasks (hyperfine) | `cd core_language && make build && make bench` |
-| [`agentic_dev/`](agentic_dev/) | How well technologies suit **fully autonomous, one-shot agentic development**: a Claude Code workflow builds the same spec in every technology with isolated subagents, then a separate QA workflow tests and grades each build 0–10 per category | `/bench-run <spec> <techs>` then `/bench-qa <run_id>` |
+| [`agentic_dev/`](agentic_dev/) | How well technologies suit **fully autonomous, one-shot agentic development**: a Claude Code workflow builds the same spec in every technology with isolated subagents, then a separate QA workflow tests every build and reports all metrics side by side (no weights, no ranking) | `/bench-run <spec> <techs>` then `/bench-qa <run_id>` |
 | `old/` | Legacy REST-API comparison (wrk). Frozen: do not modify or extend | — |
 
 ## Golden rules (all suites)

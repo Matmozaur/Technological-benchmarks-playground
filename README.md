@@ -22,9 +22,10 @@ development**, as a Claude Code workflow run from this repository:
 2. `/bench-qa <run_id> model=<m>`: a separate QA workflow, usually on a different model.
    It rebuilds every result from a clean copy and runs the spec's shared acceptance suite and
    stress workload on it. Then one evaluator per technology tests invalid input, weird
-   behaviour and stress, and reviews the design. Each build is rated 0–10 in five categories:
-   correctness, robustness, performance, design & code quality, and agent cost (tokens). One
-   weighted overall score ranks the builds.
+   behaviour and stress, reviews the design and scores it 0–10 on four criteria. The result is
+   a report with charts that puts every metric side by side: acceptance pass rate, clean
+   rebuild, QA scores and issues, builder tokens, tool calls and time, and the stress-workload
+   performance. There are no weights, no overall score and no ranking.
 
 See [agentic_dev/README.md](agentic_dev/README.md). An HTML overview and user manual can be
 generated locally as `MANUAL.html` (gitignored).

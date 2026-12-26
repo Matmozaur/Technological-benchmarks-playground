@@ -13,9 +13,9 @@ contract, update ARCHITECTURE.md, the code and the tests in the same change.
 | `../.claude/agents/bench-builder.md`, `bench-qa-evaluator.md` | The only two benchmark subagents. Guard role in their frontmatter |
 | `../.claude/skills/bench-builder-*`, `bench-qa-*` | Toolkits preloaded into those agents (`skills:` frontmatter) |
 | `../.claude/hooks/bench_guard.py` | Information barriers (roles `builder`, `qa`) |
-| `agentic_bench/` | Helper, Python ≥3.11 **stdlib only**, never calls a model. `workflow.py` = the steps, `cli.py` = JSON commands, `layout.py` = all run paths |
+| `agentic_bench/` | Helper, Python ≥3.11 **stdlib only**, never calls a model. `workflow.py` = the steps, `cli.py` = JSON commands, `layout.py` = all run paths, `compare.py` → `results.json`, `report.py` + `charts.py` → report and SVG charts |
 | `prompts/` | `builder.md`, `qa.md` brief templates (`{{PLACEHOLDER}}`, see `prompts/README.md`) |
-| `rubric/` | `rubric.toml` (5 categories, weights, measured share), `RUBRIC.md` (QA anchors) |
+| `rubric/` | `rubric.toml` (the four QA criteria), `RUBRIC.md` (QA anchors) |
 | `harness_lib/` | Shared black-box harness library, copied into every harness run |
 | `specs/`, `technologies/` | Inputs. `specs/*/harness/` is QA-only |
 | `docker/` | The image for `make shell` |
@@ -34,10 +34,11 @@ contract, update ARCHITECTURE.md, the code and the tests in the same change.
 3. **Information barriers.** Builders never see `harness/`, the rubric anchors or
    other builds. Evaluators see only their own technology. Keep the guard roles,
    the `work/` vs `runs/` split and the CLAUDE.md renaming in QA copies intact.
-4. **Measure, don't judge, where possible.** Harness runs, usage numbers and scores
-   belong to the helper. Usage is recorded exactly as the completion notices report it.
-5. **Keep it small.** Two flows, two subagents, two specs, five categories. Add
-   something only if it changes rankings in a way that matters.
+4. **Measure, don't judge, where possible.** Harness runs, usage numbers and the
+   comparison belong to the helper. **No weights, no overall score, no ranking**:
+   every metric is reported and compared on its own. Usage is recorded exactly as the completion notices report it.
+5. **Keep it small.** Two flows, two subagents, two specs, one report. Add a metric
+   only if it tells technologies apart in a way that matters.
 6. **Stdlib only** in `agentic_bench/`, `harness_lib/`, hooks and skill scripts.
 7. **One failure never stops the others.** The helper always writes `build.json`
    and `summary.json`, even on failure.
@@ -48,11 +49,11 @@ contract, update ARCHITECTURE.md, the code and the tests in the same change.
 make test                                        # always run after changes (free)
 python3 -m unittest tests.test_workflow -v       # a single module
 python3 -m agentic_bench doctor                  # environment check
-python3 -m agentic_bench finalize <run_id>       # re-score an existing run for free
+python3 -m agentic_bench finalize <run_id>       # regenerate results.json and the report for free
 ```
 
-* Changing scoring: edit `rubric/rubric.toml` or `agentic_bench/scoring.py`, update
-  ARCHITECTURE §9 and `rubric/RUBRIC.md`, then `finalize <run_id>`.
+* Changing metrics or charts: edit `agentic_bench/compare.py`, `report.py` or
+  `charts.py`, update ARCHITECTURE §9, then `finalize <run_id>` and look at `report.html`.
 * Changing a brief: keep to the placeholder set; `tests/test_workflow.py` renders both.
 * Changing an agent or a workflow skill: keep its guard role and `tests/test_hooks.py` in step.
 * New spec: `/bench-new-spec`. New technology: copy a `technologies/*.toml`.

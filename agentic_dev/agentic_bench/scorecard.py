@@ -6,8 +6,8 @@
                  "title": "...", "evidence": "..."}],
      "summary": "..."}
 
-`scores` holds exactly the categories QA judges: those with `measured < 1` in
-rubric.toml (correctness, robustness, performance, design).
+`scores` holds exactly the criteria in rubric.toml (correctness, robustness,
+performance, design).
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ SEVERITIES = ("critical", "major", "minor")
 
 
 def qa_categories(rubric: dict) -> list[str]:
-    return [c["id"] for c in rubric["category"] if float(c.get("measured", 0)) < 1.0]
+    return [c["id"] for c in rubric["category"]]
 
 
 def _text(v: Any) -> bool:

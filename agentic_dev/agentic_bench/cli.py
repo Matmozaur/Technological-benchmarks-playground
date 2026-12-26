@@ -5,7 +5,7 @@
   record-build  after a builder finished: delivery check and usage -> build.json
   qa-prepare    clean rebuild + shared harness for every build, evaluator briefs
   qa-record     after an evaluator finished: validate and store its scorecard
-  finalize      scores.json and report.md (free; rerun after rubric changes)
+  finalize      results.json, report.md, report.html and charts (free; rerun any time)
   status | list | doctor
 """
 from __future__ import annotations

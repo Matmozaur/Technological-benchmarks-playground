@@ -1,6 +1,6 @@
 ---
 name: bench-qa
-description: QA half of the agentic_dev benchmark on a finished build run - clean rebuild and shared test suite for every build, one bench-qa-evaluator subagent per technology (adversarial tests, stress, code review, 0-10 scorecard), then scores and report. Use when the user asks to QA, grade or score the builds of a run, e.g. "/bench-qa 20261226-101500-log-analyzer model=sonnet".
+description: QA half of the agentic_dev benchmark on a finished build run - clean rebuild and shared test suite for every build, one bench-qa-evaluator subagent per technology (adversarial tests, stress, code review, 0-10 scorecard), then a comparison report with charts. Use when the user asks to QA, grade or score the builds of a run, e.g. "/bench-qa 20261226-101500-log-analyzer model=sonnet".
 argument-hint: <run_id> [model=sonnet] [tech ...]
 disable-model-invocation: true
 ---
@@ -27,5 +27,7 @@ from `agentic_dev/` and print JSON; an `error` key means stop and report it.
    `python3 -m agentic_bench qa-record <run_id> <tech> --tokens <total_tokens> --tool-uses <tool_uses> --duration-ms <duration_ms>`
    If `ok` is false, send its `repair_message` verbatim to the same evaluator
    (SendMessage), wait, and run `qa-record` once more. Then move on either way.
-5. **Score:** `python3 -m agentic_bench finalize <run_id>`. Show the ranking and
-   the path of `report.md`, and offer `/bench-results <run_id>`.
+5. **Report:** `python3 -m agentic_bench finalize <run_id>`. It writes
+   `results.json`, `report.md`, `report.html` (charts) and `charts/*.svg`. Show the
+   path of `report.html` and a few headline comparisons from `best_per_metric`;
+   there is no overall score or ranking, so don't invent one. Offer `/bench-results <run_id>`.

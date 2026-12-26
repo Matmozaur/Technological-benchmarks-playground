@@ -1,74 +1,201 @@
-"""Render report.md from scores.json, run.json and the scorecards."""
+"""Render the run report from results.json: report.md (tables + chart images),
+report.html (self-contained, inline charts) and charts/*.svg. No weights, no
+overall score, no ranking: every metric is shown and compared on its own."""
 from __future__ import annotations
 
-from . import util
+from html import escape
+
+from . import charts, util
+
+# chart file -> (heading, which metrics, columns)
+CHARTS = [
+    ("correctness", "Correctness: shared acceptance tests",
+     lambda m: m["group"] in ("Correctness", "Acceptance tests by tag") and m.get("unit") == "%", 2),
+    ("qa", "QA evaluation", lambda m: m["group"] == "QA evaluation", 2),
+    ("agent", "Builder agent: cost and size", lambda m: m["group"] == "Builder agent", 2),
+    ("performance", "Performance on the shared stress workload", lambda m: m["group"] == "Performance", 2),
+]
 
 
-def _f(v, digits: int = 1) -> str:
-    if v is None:
-        return "–"
-    if isinstance(v, bool):
-        return "yes" if v else "no"
-    if isinstance(v, float):
-        return f"{v:.{digits}f}"
-    return f"{v:,}" if isinstance(v, int) else str(v)
+def _labels(run: dict) -> dict[str, str]:
+    return {t["id"]: t.get("label", t["id"]) for t in run.get("technologies", [])}
 
 
-def render(run: dict, scores: dict, cards: dict[str, dict | None]) -> str:
-    names, techs = scores["names"], scores["technologies"]
-    cats = list(names)
-    labels = {t["id"]: t.get("label", t["id"]) for t in run.get("technologies", [])}
+def _cell(m: dict, t: str) -> tuple[str, bool]:
+    """(text, is_best) for the comparison table."""
+    v = m["values"].get(t)
+    text = charts.fmt(v, m.get("unit", ""))
+    if (m.get("detail") or {}).get(t):
+        text += f" ({m['detail'][t]})"
+    best = t in (m.get("best") or []) and len(m["best"]) < len(m["values"])
+    if not best and t in (m.get("ratio") or {}) and m["ratio"][t] != 1:
+        text += f" ×{m['ratio'][t]:g}"
+    return text, best
+
+
+def _better(m: dict) -> str:
+    return {"higher": "↑ higher", "lower": "↓ lower"}.get(m.get("better") or "", "")
+
+
+def build_charts(results: dict, run: dict) -> dict[str, str]:
+    techs, labels = results["technologies"], _labels(run)
+    out = {}
+    for name, _, pick, cols in CHARTS:
+        svg = charts.grid([m for m in results["metrics"] if pick(m)], techs, labels, cols)
+        if svg:
+            out[name] = svg
+    by_id = {m["id"]: m for m in results["metrics"]}
+    if "tokens" in by_id and "acceptance_pass_rate" in by_id:
+        svg = charts.scatter(by_id["tokens"], by_id["acceptance_pass_rate"], techs, labels,
+                             "Cost against correctness")
+        if svg:
+            out["cost_vs_correctness"] = svg
+    return out
+
+
+def _headings() -> dict[str, str]:
+    h = {name: head for name, head, _, _ in CHARTS}
+    h["cost_vs_correctness"] = "Cost against correctness"
+    return h
+
+
+def render_md(run: dict, results: dict, cards: dict, chart_files: dict[str, str]) -> str:
+    techs, labels = results["technologies"], _labels(run)
     out = [f"# {run['spec']['name']}: {run['run_id']}", "",
            f"Builder model: **{run.get('build', {}).get('model', '?')}** · "
            f"QA model: **{run.get('qa', {}).get('model', '?')}** · "
-           f"weights: " + ", ".join(f"{names[c]} {scores['weights'][c]}" for c in cats), ""]
-
-    out += ["## Ranking", "", "| # | Technology | Overall | " + " | ".join(names[c] for c in cats) + " |",
-            "|---:|---|---:|" + "---:|" * len(cats)]
-    for i, r in enumerate(scores["ranking"], 1):
-        t = r["technology"]
-        out.append(f"| {i} | {labels.get(t, t)} | **{_f(r['overall'])}** | "
-                   + " | ".join(_f(techs[t]["categories"][c]["score"]) for c in cats) + " |")
-
-    out += ["", "## Measurements", "",
-            "| Technology | Build | Clean rebuild | Acceptance | Tokens | Tool calls | Minutes | LOC | Issues (crit/maj/min) |",
-            "|---|---|---|---:|---:|---:|---:|---:|---|"]
-    for r in scores["ranking"]:
-        t = r["technology"]
-        f = techs[t]["facts"]
-        acc = f"{f['acceptance_passed']}/{f['acceptance_total']}" if f["acceptance_total"] else "–"
-        iss = f["issues"]
-        out.append(f"| {labels.get(t, t)} | {_f(f['build_status'])} | {_f(f['clean_rebuild'])} | {acc} | "
-                   f"{_f(f['tokens'])} | {_f(f['tool_calls'])} | {_f(f['minutes'])} | {_f(f['loc'])} | "
-                   f"{iss['critical']}/{iss['major']}/{iss['minor']} |")
-
-    metrics = sorted({m for t in techs for m in techs[t]["facts"]["perf"]})
-    if metrics:
-        out += ["", "## Performance (shared workload)", "",
-                "| Technology | " + " | ".join(f"`{m}`" for m in metrics) + " |", "|---|" + "---:|" * len(metrics)]
-        for r in scores["ranking"]:
-            t = r["technology"]
-            p = techs[t]["facts"]["perf"]
-            out.append(f"| {labels.get(t, t)} | " + " | ".join(_f(p.get(m), 2) for m in metrics) + " |")
-
+           f"technologies: {', '.join(labels.get(t, t) for t in techs)}", "",
+           "Every metric is compared on its own: no weights, no overall score, no ranking. "
+           "**Bold** marks the best value; `×N` is how many times worse than the best.", ""]
+    heads = _headings()
+    order = ["correctness", "qa", "agent", "cost_vs_correctness", "performance"]
+    if chart_files:
+        out += ["## Charts", ""]
+        for name in order:
+            if name in chart_files:
+                out += [f"### {heads[name]}", "", f"![{heads[name]}]({chart_files[name]})", ""]
+    out += ["## All metrics", "",
+            "| Metric | Better | " + " | ".join(labels.get(t, t) for t in techs) + " |",
+            "|---|---|" + "---:|" * len(techs)]
+    for group in results["groups"]:
+        ms = [m for m in results["metrics"] if m["group"] == group]
+        if not ms:
+            continue
+        out.append(f"| **{group}** | |" + " |" * len(techs))
+        for m in ms:
+            cells = []
+            for t in techs:
+                text, best = _cell(m, t)
+                cells.append(f"**{text}**" if best else text)
+            out.append(f"| {m['name']} | {_better(m)} | " + " | ".join(cells) + " |")
     out += ["", "## QA findings", ""]
-    for r in scores["ranking"]:
-        t = r["technology"]
+    order_sev = {"critical": 0, "major": 1, "minor": 2}
+    for t in techs:
         card = cards.get(t) or {}
-        out += [f"### {labels.get(t, t)}", "", card.get("summary") or "_No scorecard._", ""]
-        order = {"critical": 0, "major": 1, "minor": 2}
+        out += [f"### {labels.get(t, t)}", "", card.get("summary") or "_No valid scorecard._", ""]
+        for c, e in (card.get("scores") or {}).items():
+            if isinstance(e, dict):
+                out.append(f"- **{c}** {charts.fmt(e.get('score'), '/10')}/10: {e.get('justification', '')}")
         issues = sorted((i for i in card.get("issues") or [] if isinstance(i, dict)),
-                        key=lambda i: order.get(i.get("severity"), 3))
-        for i in issues[:8]:
-            out.append(f"- **{i.get('severity')}** ({i.get('category')}): {i.get('title')}")
-        if len(issues) > 8:
-            out.append(f"- … {len(issues) - 8} more in `qa/{t}/scorecard.json`")
+                        key=lambda i: order_sev.get(i.get("severity"), 3))
+        if issues:
+            out += ["", "Issues:"]
+            out += [f"- **{i.get('severity')}** ({i.get('category')}): {i.get('title')}" for i in issues[:10]]
+            if len(issues) > 10:
+                out.append(f"- … {len(issues) - 10} more in `qa/{t}/scorecard.json`")
         out.append("")
-    if scores.get("warnings"):
-        out += ["## Warnings", ""] + [f"- {w}" for w in scores["warnings"]] + [""]
+    if results.get("warnings"):
+        out += ["## Warnings", ""] + [f"- {w}" for w in results["warnings"]] + [""]
     return "\n".join(out)
 
 
-def write(layout, scores: dict) -> None:
-    cards = {t: util.read_json(layout.scorecard(t)) for t in scores["technologies"]}
-    layout.report_md.write_text(render(layout.load_run(), scores, cards), encoding="utf-8")
+HTML_CSS = """
+:root{color-scheme:light dark;--bg:#f9f9f9;--surface:#ffffff;--ink:#191919;--mute:#666666;--rule:#e7e7e7;--strong:#c2c2c2}
+@media (prefers-color-scheme:dark){:root{--bg:#0b0b0b;--surface:#191919;--ink:#efefef;--mute:#9c9c9c;--rule:#303030;--strong:#474747}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1120px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:28px;margin:0 0 6px}h2{font-size:21px;margin:40px 0 12px;padding-top:10px;border-top:3px solid var(--ink)}
+h3{font-size:16px;margin:24px 0 8px}p,li{max-width:80ch}.mute{color:var(--mute)}
+.card{background:var(--surface);border:1px solid var(--rule);border-radius:6px;padding:18px;margin:0 0 16px;overflow-x:auto}
+.card svg{max-width:100%;height:auto}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin:8px 0 0}.key{display:inline-flex;align-items:center;gap:6px}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:6px 10px;border-bottom:1px solid var(--rule);text-align:right;vertical-align:top;white-space:nowrap}
+th:first-child,td:first-child,td:nth-child(2),th:nth-child(2){text-align:left}
+th{border-bottom:2px solid var(--strong)}tr.group td{font-weight:700;padding-top:16px;text-align:left}
+td.best{font-weight:700}code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace}
+nav{display:flex;flex-wrap:wrap;gap:4px 16px;font-weight:600;margin:12px 0 0}nav a{color:inherit}
+"""
+
+
+def render_html(run: dict, results: dict, cards: dict, svgs: dict[str, str]) -> str:
+    techs, labels = results["technologies"], _labels(run)
+    e = escape
+    heads = _headings()
+    order = [n for n in ("correctness", "qa", "agent", "cost_vs_correctness", "performance") if n in svgs]
+    body = [f"<h1>{e(run['spec']['name'])}: {e(run['run_id'])}</h1>",
+            f"<p class=\"mute\">Builder model <b>{e(str(run.get('build', {}).get('model', '?')))}</b> · "
+            f"QA model <b>{e(str(run.get('qa', {}).get('model', '?')))}</b>. Every metric is compared on its own: "
+            "no weights, no overall score, no ranking. In the charts the best technology's name is bold; "
+            "hover a bar for the exact value and its ratio to the best.</p>",
+            charts.legend(techs, labels),
+            "<nav>" + "".join(f'<a href="#{n}">{e(heads[n])}</a>' for n in order)
+            + '<a href="#metrics">All metrics</a><a href="#findings">QA findings</a></nav>']
+    for n in order:
+        body.append(f'<h2 id="{n}">{e(heads[n])}</h2><div class="card">{svgs[n]}</div>')
+    body.append('<h2 id="metrics">All metrics</h2><div class="card"><table><thead><tr><th>Metric</th><th>Better</th>'
+                + "".join(f"<th>{e(labels.get(t, t))}</th>" for t in techs) + "</tr></thead><tbody>")
+    for group in results["groups"]:
+        ms = [m for m in results["metrics"] if m["group"] == group]
+        if not ms:
+            continue
+        body.append(f'<tr class="group"><td colspan="{len(techs) + 2}">{e(group)}</td></tr>')
+        for m in ms:
+            row = f'<tr><td title="{e(m.get("description", ""))}">{e(m["name"])}</td><td>{e(_better(m))}</td>'
+            for t in techs:
+                text, best = _cell(m, t)
+                row += f'<td class="best">{e(text)}</td>' if best else f"<td>{e(text)}</td>"
+            body.append(row + "</tr>")
+    body.append("</tbody></table><p class=\"mute\">Bold = best value. ×N = N times worse than the best.</p></div>")
+    body.append('<h2 id="findings">QA findings</h2>')
+    sev = {"critical": 0, "major": 1, "minor": 2}
+    for t in techs:
+        card = cards.get(t) or {}
+        body.append(f'<div class="card"><h3>{e(labels.get(t, t))}</h3><p>{e(card.get("summary") or "No valid scorecard.")}</p>')
+        scores = [(c, s) for c, s in (card.get("scores") or {}).items() if isinstance(s, dict)]
+        if scores:
+            body.append("<ul>" + "".join(f"<li><b>{e(c)}</b> {e(charts.fmt(s.get('score'), '/10'))}/10: "
+                                         f"{e(str(s.get('justification', '')))}</li>" for c, s in scores) + "</ul>")
+        issues = sorted((i for i in card.get("issues") or [] if isinstance(i, dict)),
+                        key=lambda i: sev.get(i.get("severity"), 3))
+        if issues:
+            body.append("<p><b>Issues</b></p><ul>" + "".join(
+                f"<li><b>{e(str(i.get('severity')))}</b> ({e(str(i.get('category')))}): {e(str(i.get('title')))}"
+                f" <span class=\"mute\">— {e(str(i.get('evidence', '')))}</span></li>" for i in issues) + "</ul>")
+        body.append("</div>")
+    if results.get("warnings"):
+        body.append("<h2>Warnings</h2><ul>" + "".join(f"<li>{e(w)}</li>" for w in results["warnings"]) + "</ul>")
+    return (f"<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+            f"<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            f"<title>{e(run['spec']['name'])}: {e(run['run_id'])}</title><style>{HTML_CSS}</style></head>"
+            f"<body><main>{''.join(body)}</main></body></html>\n")
+
+
+def write(layout, results: dict, cards: dict | None = None) -> dict[str, str]:
+    """Write charts/*.svg, report.md and report.html. `cards` = the valid scorecards
+    (default: read from the run). Returns {chart name: path}."""
+    run = layout.load_run()
+    if cards is None:
+        cards = {t: util.read_json(layout.scorecard(t)) for t in results["technologies"]}
+    svgs = build_charts(results, run)
+    if layout.charts_dir.exists():
+        for old in layout.charts_dir.glob("*.svg"):
+            old.unlink()
+    layout.charts_dir.mkdir(parents=True, exist_ok=True)
+    files = {}
+    for name, svg in svgs.items():
+        (layout.charts_dir / f"{name}.svg").write_text(svg, encoding="utf-8")
+        files[name] = f"charts/{name}.svg"
+    layout.report_md.write_text(render_md(run, results, cards, files), encoding="utf-8")
+    layout.report_html.write_text(render_html(run, results, cards, svgs), encoding="utf-8")
+    return {n: str(layout.charts_dir / f"{n}.svg") for n in svgs}

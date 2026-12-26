@@ -7,15 +7,19 @@ code and in the tests together.
 
 How well a technology suits **fully autonomous, one-shot agentic development**.
 The same spec is built once per technology by an isolated Claude Code subagent that
-nobody answers. A separate QA pass then grades every build on five categories, 0-10 each:
+nobody answers. A separate QA pass then measures and evaluates every build. The
+result is a **report of every metric side by side**:
 
-| Category | Weight | Where the score comes from |
-| --- | ---: | --- |
-| Correctness | 35 | 70 % shared acceptance-suite pass rate after a clean rebuild, 30 % QA |
-| Robustness | 20 | QA (invalid, hostile and weird input, failure modes) |
-| Performance | 15 | 70 % shared stress workload relative to the best build, 30 % QA |
-| Design & code quality | 15 | QA (code review) |
-| Agent cost | 15 | builder tokens relative to the cheapest working build |
+| Group | Metrics | Source |
+| --- | --- | --- |
+| Correctness | delivery contract met, clean rebuild, own tests pass, shared acceptance pass rate | helper |
+| Acceptance tests by tag | pass rate per test tag (functional, edge case, invalid input, …) | helper |
+| QA evaluation | correctness, robustness, performance, design (0-10 each); issues by severity | QA evaluator |
+| Builder agent | tokens, tool calls, time, lines of code, tooling it added | helper |
+| Performance | every metric of the spec's stress workload (time, memory, …) | helper |
+
+**No weights, no overall score, no ranking.** Each metric is compared on its own:
+the best value is marked, and costs and performance also get the ratio to the best.
 
 Measurements belong to the deterministic helper (`python3 -m agentic_bench`); LLMs
 only judge what needs judgement, and they cite evidence.
@@ -27,7 +31,7 @@ only judge what needs judgement, and they cite evidence.
   init ─► bench-builder × N (parallel)         qa-prepare  (clean rebuild + shared suites, per tech, sequential)
        └► record-build (per builder)              └► bench-qa-evaluator × N (parallel)
        └► status                                       └► qa-record (one repair round if the card is invalid)
-                                                  └► finalize ─► scores.json + report.md
+                                                  └► finalize ─► results.json + report.md/.html + charts
 ```
 
 The Claude Code session orchestrates (skills `bench-run`, `bench-qa`); it passes each
@@ -87,7 +91,7 @@ work/<run_id>/                      # where agents work (gitignored)
     harness_results/                # build.log, tests.log, acceptance.json, perf.json, summary.json
     scorecard.json QA_REPORT.md evidence/   # written by the evaluator
 runs/<run_id>/                      # measured outputs, written only by the helper (hook-protected)
-  run.json  spec/  scores.json  report.md
+  run.json  spec/  results.json  report.md  report.html  charts/*.svg
   builds/<tech>/build.json
   qa/<tech>/{scorecard.json, QA_REPORT.md, evidence/, qa.json, harness_results/}
 ```
@@ -200,47 +204,53 @@ invalid card gets one `repair_message` round.
              "title": "crashes on empty file", "evidence": "evidence/empty.txt"}]}
 ```
 
-Scores are numbers 0-10 for exactly the QA categories (those with `measured < 1`);
+Scores are numbers 0-10 for exactly the four criteria in `rubric/rubric.toml`;
 `scorecard.validate` is the checker (also `bench-qa-scorecard/scripts/validate_scorecard.py`).
 Anchors: `rubric/RUBRIC.md`.
 
-## 9. Scoring — `scoring.py`, run by `finalize`
+## 9. Results and report — `compare.py`, `report.py`, `charts.py`, run by `finalize`
 
-### 9.1 Categories
+### 9.1 Metrics
 
-Defined in `rubric/rubric.toml` (`id`, `name`, `weight`, `measured`, `summary`). Ids are stable.
-
-### 9.2 Measured parts
-
-* **Relative score**: best = 10, minus `points_per_doubling` (2.5) per doubling vs the best, floor 0.
-* **correctness**: `10 × passed / total`; 0 if the clean rebuild failed.
-* **performance**: mean relative score over every metric any build produced; a metric a
-  build failed to produce scores 0.
-* **cost**: builder `total_tokens` relative to the cheapest *working* build (clean rebuild
-  passed); a build that does not work scores at most `failed_build_cost_cap` (4).
-
-### 9.3 Blend and overall
-
-`score = measured × m + (1 − measured) × qa`. If one part is missing the other is used;
-if both are missing the category is left out of the overall and a warning is added. An
-invalid scorecard counts as no QA judgement. `overall` = weighted mean of the
-categories present; ranking by overall (missing overall last).
-
-### 9.4 `scores.json`
+`compare.compute` turns `build.json`, `summary.json`, `acceptance.json`, `perf.json`
+and the valid scorecards into a flat list of metrics (§1 lists them). Each metric:
 
 ```json
-{"schema_version": "2.0", "run_id": "...", "spec": "log-analyzer", "builder_model": "opus", "qa_model": "sonnet",
- "weights": {"correctness": 35, ...}, "names": {"correctness": "Correctness", ...},
- "ranking": [{"technology": "go", "overall": 8.1}, ...],
- "technologies": {"go": {"overall": 8.1,
-    "categories": {"correctness": {"score": 9.1, "measured": 9.5, "qa": 8.0}, ...},
-    "facts": {"build_status": "succeeded", "clean_rebuild": true, "acceptance_passed": 63,
-              "acceptance_total": 66, "tokens": 412000, "tool_calls": 160, "minutes": 30.5,
-              "loc": 1210, "issues": {"critical": 0, "major": 1, "minor": 3}, "perf": {...}}}},
- "warnings": []}
+{"id": "tokens", "name": "Builder tokens", "group": "Builder agent", "unit": "tokens",
+ "better": "lower", "values": {"go": 412000, "rust": 690000, "python": null},
+ "best": ["go"], "ratio": {"go": 1.0, "rust": 1.67}, "detail": {}, "description": ""}
 ```
 
-`report.md` renders it: ranking, measurements, performance, QA findings.
+* `better`: `higher`, `lower` or `null` (shown, not compared: build status, lines of
+  code, tooling added). Booleans are better when true.
+* `best`: the technologies with the best value (ties share it).
+* `ratio`: for costs and performance only: how many times worse than the best.
+* `detail`: extra text per value, e.g. `63/66` for pass rates.
+* A missing input gives `null` and a warning. A build whose clean rebuild failed gets
+  a 0 % acceptance pass rate. An invalid scorecard counts as no QA evaluation.
+
+### 9.2 `results.json`
+
+```json
+{"schema_version": "3.0", "run_id": "...", "spec": "log-analyzer", "builder_model": "opus", "qa_model": "sonnet",
+ "technologies": ["python", "go", "rust"], "groups": ["Correctness", ...], "metrics": [...], "warnings": []}
+```
+
+### 9.3 Report
+
+* `report.html`: self-contained. Inline charts, the all-metrics table (best in bold,
+  `×N` = times worse than the best) and each evaluator's summary, scores and issues.
+* `report.md`: the same tables, with the charts as images from `charts/`.
+* `charts/*.svg`: stdlib SVG, light and dark mode, hover tooltips.
+  * `correctness`: pass rate overall and per tag.
+  * `qa`: QA scores and issue counts.
+  * `agent`: tokens, tool calls, time, lines of code.
+  * `cost_vs_correctness`: a scatter of tokens against pass rate.
+  * `performance`: one panel per stress metric.
+
+  Small multiples are horizontal bars, one panel per metric and one row per
+  technology. Every technology keeps the same color in every chart, and the best
+  technology's label is bold.
 
 ## 10. Commands
 
@@ -258,6 +268,6 @@ Every command prints one JSON object; `{"error": ...}` with exit code 2 means st
 
 ## 11. Testing
 
-`make test` runs everything with simulated subagents and costs nothing: scoring and
-scorecard rules, the harness runner, the guard hook, both spec harnesses against
+`make test` runs everything with simulated subagents and costs nothing: the metric
+comparison, charts and report, scorecard rules, the harness runner, the guard hook, both spec harnesses against
 reference and planted-bug fixtures, and an end-to-end CLI run.

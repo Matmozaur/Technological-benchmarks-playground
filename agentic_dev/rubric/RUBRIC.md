@@ -1,23 +1,11 @@
-# Scoring rubric
+# QA rubric
 
-Every build gets five scores from 0 to 10 and one weighted overall score.
-Weights and the measured/judged split live in `rubric.toml`.
-
-| Category | Weight | Measured part (helper) | Judged part (QA evaluator) |
-| -------- | -----: | ---------------------- | -------------------------- |
-| Correctness | 35 | 70%: acceptance pass rate × 10 (0 if the clean rebuild fails) | 30% |
-| Robustness | 20 | — | 100% |
-| Performance | 15 | 70%: mean relative score over the harness perf metrics | 30% |
-| Design & code quality | 15 | — | 100% |
-| Agent cost | 15 | 100%: builder tokens relative to the cheapest (at most 4 if the build fails) | — |
-
-**Relative scores.** The best technology in the run gets 10. Every doubling
-relative to the best costs 2.5 points, and the score never drops below 0. A
-metric that a technology failed to produce scores 0.
-
-**Missing parts.** If only one part of a category exists, that part is the
-score. If neither exists, the category is left out of the overall score and a
-warning is recorded.
+The QA evaluator scores four criteria from 0 to 10: correctness, robustness,
+performance, and design & code quality. These scores are reported next to the
+measured metrics (shared acceptance tests, the stress workload, builder tokens,
+tool calls and time). Nothing is weighted, blended or combined into an overall
+score, and there is no ranking. The report compares each metric across
+technologies on its own.
 
 ## Anchors for the QA evaluator
 

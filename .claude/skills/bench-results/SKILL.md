@@ -1,51 +1,53 @@
 ---
 name: bench-results
-description: Interpret and compare agentic_bench results - ranking, the five category scores, what drives the ranking, cost versus quality, QA issues, and comparisons across runs. Uses the bench-results MCP server when available, otherwise reads runs/<id>/ files. Use when the user asks which technology won, why, at what cost, or how runs differ.
+description: Interpret and compare agentic_bench results - every metric side by side (acceptance tests, clean rebuild, QA scores and issues, builder tokens/tool calls/time, stress-workload performance), cost versus correctness, QA findings, and comparisons across runs. Uses the bench-results MCP server when available, otherwise reads runs/<id>/ files. Use when the user asks how technologies compare, where each is strong or weak, at what cost, or how runs differ.
 argument-hint: "[run_id ...]"
 ---
 
 # Reading the results (free, read-only)
 
-Request: `$ARGUMENTS`. Without a run id, list the runs and take the latest
-scored one. Never edit `agentic_dev/runs/` (a hook blocks it); to re-score
-after a rubric change run `cd agentic_dev && python3 -m agentic_bench finalize <id>`.
+Request: `$ARGUMENTS`. Without a run id, list the runs and take the latest one
+with a report. Never edit `agentic_dev/runs/` (a hook blocks it); to regenerate the
+report run `cd agentic_dev && python3 -m agentic_bench finalize <id>`.
+
+**There are no weights, no overall score and no ranking.** Each metric is compared
+on its own. Never add one up into a winner; describe trade-offs instead.
 
 ## Data
 
-MCP server `bench-results`, if available: `agentic_list_runs`, `agentic_scores`,
-`agentic_scorecard`, `agentic_run_status`, `agentic_compare_runs`, `agentic_rubric`.
+MCP server `bench-results`, if available: `agentic_list_runs`, `agentic_results`
+(all metrics, optionally one `group`), `agentic_scorecard`, `agentic_run_status`,
+`agentic_compare_runs` (one `metric` across runs), `agentic_rubric`.
 Otherwise read (from `agentic_dev/`):
 
 ```
-runs/<id>/scores.json                  ranking; per technology: overall, categories {score, measured, qa}, facts
-runs/<id>/report.md                    the same as tables, plus QA summaries
+runs/<id>/results.json                 metrics[]: id, name, group, unit, better, values{tech}, best[], ratio{tech}, detail{tech}
+runs/<id>/report.html                  the report with charts (open in a browser); report.md + charts/*.svg are the same
 runs/<id>/builds/<tech>/build.json     build status, delivery problems, tokens, tool calls, time, LOC, extensions
 runs/<id>/qa/<tech>/scorecard.json     QA scores with justifications, issues
 runs/<id>/qa/<tech>/harness_results/   summary.json, acceptance.json (per test), perf.json
 ```
 
-## How the scores work
-
-Five categories, 0–10, weights in `agentic_dev/rubric/rubric.toml`:
-correctness 35 (70% acceptance pass rate, 30% QA), robustness 20 (QA),
-performance 15 (70% shared perf metrics relative to the best, 30% QA),
-design 15 (QA), agent cost 15 (builder tokens relative to the cheapest working
-build; at most 4 for a build that doesn't work). Relative metrics give the best
-technology 10 and take 2.5 points per doubling; they only compare within one run.
+Metric groups: Correctness (delivery contract, clean rebuild, own tests, shared
+acceptance pass rate), Acceptance tests by tag, QA evaluation (four 0–10 scores,
+issue counts by severity), Builder agent (tokens, tool calls, time, LOC, tooling
+added), Performance (every stress-workload metric). `ratio` = how many times worse
+than the best, for costs and performance.
 
 ## What to report
 
-1. **Ranking**: overall and the five categories per technology, plus build
-   status and tokens.
-2. **Why**: the categories with the biggest spread, and what the gap between
-   #1 and #2 is made of. Where measured and QA parts disagree by 3 or more,
-   say so: either a test or a judgement is off.
-3. **Cost vs quality**: is the cheapest acceptable technology also near the top?
-4. **Findings**: critical and major issues, failed acceptance tests, and
-   tooling the builders added (`build.json.extensions`).
-5. **Caveats**: one run is one sample; differences below about 1 point are
-   noise unless repeated runs agree. Mention missing categories and warnings.
+1. **Headline table**: per technology the acceptance pass rate, clean rebuild, QA
+   scores, critical/major issues, tokens and the main perf metric. Mark the best
+   per metric; no totals.
+2. **Strengths and weaknesses** per technology: where it is best, where it is far
+   behind (ratio ≥ 2, or a pass-rate gap of more than about 10 points).
+3. **Cost against correctness**: which builds reach high pass rates cheaply, and
+   which spent the most for what.
+4. **Findings**: critical and major issues, failing test tags, a failed clean
+   rebuild, tooling the builders added. Where a QA score and the matching
+   measurement disagree sharply, say so.
+5. **Caveats**: one run is one sample; small differences are noise unless repeated
+   runs agree; mention warnings and missing metrics. Point to `report.html`.
 
-Across runs: compare the same spec only; use raw numbers (tokens, acceptance,
-perf values) rather than relative scores, and prefer runs graded by the same
-QA model.
+Across runs: compare the same spec only, metric by metric, and prefer runs graded
+by the same QA model.

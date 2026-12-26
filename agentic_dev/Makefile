@@ -8,7 +8,7 @@
 #   make doctor                   # check python, git and the toolchains
 #   make test                     # helper, hooks, spec harnesses, end to end (free)
 #   make status RUN=<run_id>      # state of a run
-#   make finalize RUN=<run_id>    # recompute scores.json and the report (free)
+#   make finalize RUN=<run_id>    # regenerate results.json, the report and charts (free)
 #   make list                     # list runs
 #
 # Overrides: SET="harness.perf_scale=0.1"   CLAUDE_ARGS="--permission-mode auto"

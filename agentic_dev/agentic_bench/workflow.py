@@ -15,7 +15,7 @@ from pathlib import Path
 from . import harness as _harness
 from . import report as _report
 from . import scorecard as _scorecard
-from . import scoring as _scoring
+from . import compare as _compare
 from . import util
 from .config import PROMPTS_DIR, REPO_ROOT, RUBRIC_DIR, get
 from .layout import RunLayout, list_runs, new_run_id
@@ -172,7 +172,7 @@ def qa_prepare(cfg: dict, run_id: str, model: str | None = None, only: list[str]
     if model == run.get("build", {}).get("model"):
         warnings.append("QA model equals the builder model: expect some self-preference bias")
     layout.update_run(lambda d: d["qa"].update(model=model, started_at=util.now_iso()))
-    rubric = _scoring.load_rubric(cfg)
+    rubric = _compare.load_rubric(cfg)
     names = {c["id"]: c for c in rubric["category"]}
     categories = "\n".join(f"- `{c}`: **{names[c]['name']}**. {names[c]['summary']}"
                            for c in _scorecard.qa_categories(rubric))
@@ -193,7 +193,7 @@ def qa_prepare(cfg: dict, run_id: str, model: str | None = None, only: list[str]
                                           "HARNESS_SUMMARY": _harness.summary_text(summary)}), encoding="utf-8")
         layout.set_status("qa", tech, "evaluating")
         acc = summary["acceptance"]
-        out.append({"id": tech, "clean_rebuild": _scoring.harness_ok(summary),
+        out.append({"id": tech, "clean_rebuild": _compare.harness_ok(summary),
                     "acceptance": f"{acc.get('passed', 0)}/{acc.get('total', 0)}",
                     "agent_prompt": agent_prompt(qa, brief)})
     return {"run_id": run_id, "qa_model": model, "max_parallel": int(get(cfg, "qa.max_parallel", 3)),
@@ -206,7 +206,7 @@ def qa_record(cfg: dict, run_id: str, tech: str, status: str = "completed", toke
     _techs(layout, [tech])
     qa, out = layout.qa_work(tech), layout.qa_out(tech)
     card = util.read_json(qa / "scorecard.json")
-    errors = _scorecard.validate(card, tech, _scoring.load_rubric(cfg)) if card is not None \
+    errors = _scorecard.validate(card, tech, _compare.load_rubric(cfg)) if card is not None \
         else ["scorecard.json is missing or not valid JSON"]
     out.mkdir(parents=True, exist_ok=True)
     for name in ("scorecard.json", "QA_REPORT.md"):
@@ -232,28 +232,31 @@ def qa_record(cfg: dict, run_id: str, tech: str, status: str = "completed", toke
 
 
 def finalize(cfg: dict, run_id: str) -> dict:
+    """results.json (every metric, compared on its own), report.md, report.html, charts/*.svg."""
     layout = _layout(cfg, run_id)
-    rubric = _scoring.load_rubric(cfg)
-    data = _scoring.gather(layout)
+    rubric = _compare.load_rubric(cfg)
+    data = _compare.gather(layout)
     for t, d in data.items():   # an invalid scorecard counts as no QA judgement
         if d["scorecard"] is not None and _scorecard.validate(d["scorecard"], t, rubric):
             d["scorecard"] = None
-    scores = _scoring.compute(rubric, data)
+    results = _compare.compute(rubric, data)
     run = layout.load_run()
-    scores = {"schema_version": "2.0", "run_id": run_id, "spec": run["spec"]["name"],
-              "builder_model": run.get("build", {}).get("model"), "qa_model": run.get("qa", {}).get("model"),
-              "computed_at": util.now_iso(), **scores}
-    util.write_json(layout.scores_json, scores)
-    _report.write(layout, scores)
-    return {"run_id": run_id, "ranking": scores["ranking"], "warnings": scores["warnings"],
-            "scores": str(layout.scores_json), "report": str(layout.report_md)}
+    results = {"run_id": run_id, "spec": run["spec"]["name"],
+               "builder_model": run.get("build", {}).get("model"), "qa_model": run.get("qa", {}).get("model"),
+               "computed_at": util.now_iso(), **results}
+    util.write_json(layout.results_json, results)
+    chart_files = _report.write(layout, results, {t: d["scorecard"] for t, d in data.items()})
+    best = {m["name"]: m["best"] for m in results["metrics"]
+            if m["best"] and len(m["best"]) < len(results["technologies"])}
+    return {"run_id": run_id, "best_per_metric": best, "warnings": results["warnings"],
+            "results": str(layout.results_json), "report": str(layout.report_md),
+            "report_html": str(layout.report_html), "charts": chart_files}
 
 
 # ------------------------------------------------------------------------- misc
 def status(cfg: dict, run_id: str) -> dict:
     layout = _layout(cfg, run_id)
     run = layout.load_run()
-    scores = util.read_json(layout.scores_json) or {}
     rows = []
     for t in layout.tech_ids():
         b = util.read_json(layout.build_json(t)) or {}
@@ -262,11 +265,10 @@ def status(cfg: dict, run_id: str) -> dict:
         rows.append({"technology": t, "build": run["build"].get("status", {}).get(t),
                      "delivery_valid": b.get("delivery_valid"), "tokens": (b.get("totals") or {}).get("total_tokens"),
                      "acceptance": f"{acc.get('passed')}/{acc.get('total')}" if acc.get("total") else None,
-                     "qa": run.get("qa", {}).get("status", {}).get(t),
-                     "overall": ((scores.get("technologies") or {}).get(t) or {}).get("overall")})
+                     "qa": run.get("qa", {}).get("status", {}).get(t)})
     return {"run_id": run_id, "spec": run["spec"]["name"], "builder_model": run["build"].get("model"),
             "qa_model": run.get("qa", {}).get("model"), "technologies": rows,
-            "report": str(layout.report_md) if layout.report_md.exists() else None}
+            "report": str(layout.report_html) if layout.report_html.exists() else None}
 
 
 def list_all(cfg: dict) -> dict:
@@ -275,7 +277,7 @@ def list_all(cfg: dict) -> dict:
         run = util.read_json(RunLayout(cfg, rid).run_json) or {}
         runs.append({"run_id": rid, "spec": (run.get("spec") or {}).get("name"),
                      "technologies": [t["id"] for t in run.get("technologies", [])],
-                     "scored": RunLayout(cfg, rid).scores_json.exists()})
+                     "reported": RunLayout(cfg, rid).results_json.exists()})
     return {"runs": runs}
 
 

@@ -13,7 +13,7 @@ technology; never look for other builds.
 | `subject/` | a clean copy of the delivery, already built by `scripts/build.sh`. **Never modify it**; copy it to `mktemp -d` if you need to experiment |
 | `harness/`, `harness_results/` | the shared black-box suite and its results (`acceptance.json`, `perf.json`, logs) |
 | `build_metrics.json` | what the builder used (tokens, tool calls, time), for context only |
-| `RUBRIC.md` | the categories and the anchors to score against |
+| `RUBRIC.md` | the criteria and the anchors to score against |
 
 Shared harness results for this build:
 
@@ -32,9 +32,9 @@ Shared harness results for this build:
 4. **Review the code**: structure, readability, idiomatic use of
    {{TECH_LABEL}}, delivered tests (does `scripts/test.sh` really test?),
    security, and how easy a change would be. Check the README's claims.
-5. **Score** each category 0–10 against `RUBRIC.md`, from evidence you
+5. **Score** each criterion 0–10 against `RUBRIC.md`, from evidence you
    reproduced, and write the scorecard (`bench-qa-scorecard` skill, which has
-   the exact format and a validator). Categories you score:
+   the exact format and a validator). Criteria you score:
 
 {{CATEGORIES}}
 

@@ -48,12 +48,20 @@ class RunLayout:
         return self.root / "spec"
 
     @property
-    def scores_json(self) -> Path:
-        return self.root / "scores.json"
+    def results_json(self) -> Path:
+        return self.root / "results.json"
 
     @property
     def report_md(self) -> Path:
         return self.root / "report.md"
+
+    @property
+    def report_html(self) -> Path:
+        return self.root / "report.html"
+
+    @property
+    def charts_dir(self) -> Path:
+        return self.root / "charts"
 
     def build_json(self, tech: str) -> Path:
         return self.root / "builds" / tech / "build.json"

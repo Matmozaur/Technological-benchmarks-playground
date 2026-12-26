@@ -47,7 +47,7 @@ class GuardTest(unittest.TestCase):
             ("Read", {"file_path": self.p("agentic_dev/specs/log-analyzer/harness/tests/_common.py")}),
             ("Read", {"file_path": self.p("agentic_dev/rubric/RUBRIC.md")}),
             ("Read", {"file_path": self.p("agentic_dev/runs/r1/builds/go/build.json")}),
-            ("Bash", {"command": "cat agentic_dev/runs/r1/scores.json"}),
+            ("Bash", {"command": "cat agentic_dev/runs/r1/results.json"}),
             ("Bash", {"command": f"ls {self.p(self.w)}/builds/rust"}),
             ("Bash", {"command": "grep -r run_acceptance /"}),
             ("Write", {"file_path": self.p(".claude/skills/x/SKILL.md")}),

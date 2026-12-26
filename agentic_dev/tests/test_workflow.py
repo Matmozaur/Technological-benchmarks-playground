@@ -92,18 +92,27 @@ class WorkflowTest(unittest.TestCase):
         self.assertTrue(self.cli("qa-record", "r1", "go")["ok"])
 
         fin = self.cli("finalize", "r1")
-        self.assertEqual([r["technology"] for r in fin["ranking"]], ["python", "go"])
-        self.assertGreater(fin["ranking"][0]["overall"], 7)
+        self.assertNotIn("ranking", fin)
+        self.assertEqual(fin["best_per_metric"]["Shared acceptance tests passed"], ["python"])
+        self.assertEqual(set(fin["charts"]), {"correctness", "qa", "agent", "performance", "cost_vs_correctness"})
         report = Path(fin["report"]).read_text()
         self.assertIn("# smoke-wordfreq: r1", report)
+        self.assertIn("charts/correctness.svg", report)
+        self.assertIn("<svg", Path(fin["report_html"]).read_text())
         runs = self.tmp / "runs" / "r1"
-        for rel in ("run.json", "scores.json", "report.md", "builds/python/build.json",
-                    "qa/python/scorecard.json", "qa/python/qa.json", "qa/python/harness_results/summary.json"):
+        for rel in ("run.json", "results.json", "report.md", "report.html", "charts/qa.svg", "builds/python/build.json",
+                    "qa/python/scorecard.json", "qa/python/qa.json", "qa/python/harness_results/summary.json",
+                    "qa/python/harness_results/acceptance.json"):
             self.assertTrue((runs / rel).is_file(), rel)
+        results = json.loads((runs / "results.json").read_text())
+        rate = next(m for m in results["metrics"] if m["id"] == "acceptance_pass_rate")
+        self.assertEqual(rate["values"]["python"], 100.0)
+        self.assertEqual(rate["values"]["go"], 0.0)      # its clean rebuild failed
 
         st = self.cli("status", "r1")
         self.assertEqual({r["technology"]: r["qa"] for r in st["technologies"]}, {"python": "succeeded", "go": "succeeded"})
-        self.assertEqual(self.cli("list")["runs"][0]["run_id"], "r1")
+        self.assertEqual(self.cli("list")["runs"][0], {"run_id": "r1", "spec": "smoke-wordfreq",
+                                                       "technologies": ["python", "go"], "reported": True})
         self.assertIn("error", self.cli("status", "nope", expect=2))
 
     def test_unknown_spec_and_duplicate_tech(self) -> None:
