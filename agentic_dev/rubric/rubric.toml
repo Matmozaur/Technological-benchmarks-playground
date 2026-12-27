@@ -42,15 +42,15 @@ weights = { correctness = 0.40, robustness = 0.25, design = 0.20, issues = 0.15 
 penalty = { critical = 2.5, major = 0.5, minor = 0.1 }
 
 # Lag penalty on robustness: only for a build that lags unacceptably while serving. If
-# its worst metric of `metrics` (perf metric names; serving speed only, not start-up or
-# caching) is more than `threshold` times worse than the run's best, robustness
+# its worst metric of `metrics` (perf metric names of every spec; serving or processing
+# speed only, not start-up, memory or caching) is more than `threshold` times worse than the run's best, robustness
 # loses `per_decade` points for every further factor of 10, at most `max`.
 # E.g. 65x worse throughput with threshold 10: 1.0 * log10(65 / 10) = 0.81 points.
 [lag]
 threshold = 10.0
 per_decade = 1.0
 max = 1.0
-metrics = ["mixed_rps", "read_p99_ms", "write_p99_ms"]
+metrics = ["mixed_rps", "read_p99_ms", "write_p99_ms", "wall_time_summary_s", "wall_time_top_s"]
 
 # Performance score (report only, not in the QA score), 0-10: for every metric of the
 # spec's perf suite that says which way is better, a build r times worse than the

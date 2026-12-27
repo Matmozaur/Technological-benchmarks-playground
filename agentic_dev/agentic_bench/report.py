@@ -294,7 +294,8 @@ def _task_html(run: dict, task: dict | None) -> str:
     if not (task.get("title") or task.get("overview") or task.get("requirements")):
         return ""
     out = [f'<h2 id="task">Task</h2><div class="card"><h3>{e(task.get("title") or run["spec"]["name"])}</h3>']
-    out += [f"<p>{e(p)}</p>" for p in task.get("overview") or []]
+    out += [f"<pre><code>{e(p[1:-1])}</code></pre>" if len(p) > 2 and p[0] == p[-1] == "`" else f"<p>{e(p)}</p>"
+            for p in task.get("overview") or []]
     for title, reqs in (("requirements", task.get("requirements") or []),
                         ("implied requirements, not shown to the builders", task.get("hidden") or [])):
         if not reqs:

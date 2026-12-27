@@ -36,8 +36,9 @@ PRIVATE_PATH = re.compile(r"/home/|/Users/|/mnt/[a-z]/|[A-Z]:\\Users")
 HEADLINE = ("qa_score", "acceptance_pass_rate", "cost_usd", "minutes")
 TITLES = {"qa_score": "QA score", "acceptance_pass_rate": "Acceptance tests passed",
           "cost_usd": "Builder cost", "minutes": "Builder time",
-          "program_size_mb": "Program size", "perf_peak_rss_mb": "Peak memory", "perf_startup_s": "Start-up time",
-          "perf_startup_time_ms": "Start-up time", "perf_recovery_s": "Restart with data",
+          "program_size_mb": "Program size", "perf_peak_rss_mb": "Peak memory", "perf_startup_s": "Server start-up",
+          "perf_startup_time_ms": "CLI start-up", "perf_wall_time_summary_s": "Summary of 1M lines",
+          "perf_wall_time_top_s": "Top 10 of 1M lines", "perf_memory_growth_ratio_4x": "Memory growth, 4x lines", "perf_recovery_s": "Restart with data",
           "perf_mixed_rps": "Mixed throughput", "perf_write_rps": "Write throughput",
           "perf_mixed_p99_ms": "Mixed load p99 latency", "perf_directory_calls": "Upstream calls"}
 UNIT_SUFFIX = re.compile(r"_(ms|s|mb|rps)$")    # for metrics without a title above

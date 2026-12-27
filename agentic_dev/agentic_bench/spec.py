@@ -84,6 +84,9 @@ def describe(markdown: str) -> dict:
         if seen_h1 or not line.startswith("#"):
             overview.append(line)
     paras = [" ".join(x.strip() for x in p.splitlines()).strip() for p in "\n".join(overview).split("\n\n")]
+    # a fenced code block (an example line) becomes inline code: `...`
+    paras = [f"`{p.strip('`').strip()}`" if p.startswith("```") and p.endswith("```") and len(p) > 6 else p
+             for p in paras]
     return {"title": title, "overview": [p for p in paras if p]}
 
 

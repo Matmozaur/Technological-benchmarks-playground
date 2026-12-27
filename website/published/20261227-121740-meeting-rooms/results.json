@@ -28,7 +28,7 @@
   "harness_sha256": [
     "f6f7329e7997ea4781ea687ea273bc7f973cb7d0f537d80e493bc911b84c3d3b"
   ],
-  "computed_at": "2026-12-27T17:43:49+00:00",
+  "computed_at": "2026-12-27T20:01:13+00:00",
   "schema_version": "3.0",
   "technologies": [
     "python",
@@ -529,7 +529,7 @@
       "group": "QA evaluation",
       "unit": "",
       "better": "lower",
-      "description": "robustness points lost because the build lags: 1 per factor of 10 beyond 10 times worse than the best on its worst serving metric (mixed_rps, read_p99_ms, write_p99_ms), at most 1",
+      "description": "robustness points lost because the build lags: 1 per factor of 10 beyond 10 times worse than the best on its worst serving metric (mixed_rps, read_p99_ms, write_p99_ms, wall_time_summary_s, wall_time_top_s), at most 1",
       "values": {
         "python": 0.0,
         "go": 0.0,
