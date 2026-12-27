@@ -231,7 +231,7 @@ flowchart LR
   pre-approved in `.claude/settings.json`. Tools appear as
   `mcp__bench-results__<tool>`.
 - **[bench-results skill](../.claude/skills/bench-results/SKILL.md)** explains the
-  metrics side by side, cost against correctness and QA findings, using the MCP server
+  metrics side by side, the QA score against cost and time and QA findings, using the MCP server
   when available.
 - **Offline**: open `agentic_dev/runs/RUN/report.html`, or run
   `python3 -m agentic_bench finalize RUN` to regenerate a report for free.

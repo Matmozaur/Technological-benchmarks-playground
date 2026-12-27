@@ -1,6 +1,6 @@
 ---
 name: bench-results
-description: Interpret and compare agentic_bench results - every metric side by side (acceptance tests, clean rebuild, QA scores and issues, builder cost/tokens/tool calls/time, stress-workload performance) plus the weighted QA score, quality versus cost and time, QA findings, and comparisons across runs. Uses the bench-results MCP server when available, otherwise reads runs/<id>/ files. Use when the user asks how technologies compare, where each is strong or weak, at what cost, or how runs differ.
+description: Interpret and compare agentic_bench results - every metric side by side (acceptance tests, clean rebuild, QA scores and issues, builder cost/tokens/tool calls/time, stress-workload performance) plus the weighted QA score, quality versus cost and time, QA findings (in each qa/<tech>/), and comparisons across runs. Uses the bench-results MCP server when available, otherwise reads runs/<id>/ files. Use when the user asks how technologies compare, where each is strong or weak, at what cost, or how runs differ.
 argument-hint: "[run_id ...]"
 ---
 
@@ -11,7 +11,7 @@ with a report. Never edit `agentic_dev/runs/` (a hook blocks it); to regenerate 
 report run `cd agentic_dev && python3 -m agentic_bench finalize <id>`.
 
 Each metric is compared on its own. The only composite is the **QA score**
-(`qa_score`): the weighted mean of the four QA scores, weights in
+(`qa_score`): the weighted mean of the evaluator's correctness, robustness and design scores, the measured performance score and the issues score; weights in
 `agentic_dev/rubric/rubric.toml`. There is no overall ranking: never add metrics
 up into a winner; describe trade-offs instead.
 

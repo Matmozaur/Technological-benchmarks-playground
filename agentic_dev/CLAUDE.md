@@ -15,7 +15,7 @@ contract, update ARCHITECTURE.md, the code and the tests in the same change.
 | `../.claude/hooks/bench_guard.py` | Information barriers (roles `builder`, `qa`) |
 | `agentic_bench/` | Helper, Python ≥3.11 **stdlib only**, never calls a model. `workflow.py` = the steps, `cli.py` = JSON commands, `layout.py` = all run paths, `compare.py` → `results.json`, `spread.py` → repeated runs, `report.py` + `charts.py` → report and SVG charts |
 | `prompts/` | `builder.md`, `qa.md` brief templates (`{{PLACEHOLDER}}`, see `prompts/README.md`) |
-| `rubric/` | `rubric.toml` (the four QA criteria), `RUBRIC.md` (QA anchors) |
+| `rubric/` | `rubric.toml` (the four QA criteria, QA score weights, issue penalties, perf score), `RUBRIC.md` (QA anchors) |
 | `harness_lib/` | Shared black-box harness library, copied into every harness run |
 | `specs/`, `technologies/` | Inputs. `specs/*/harness/` is QA-only. Specs are local-only (gitignored) unless the user opts one in |
 | `docker/` | The image for `make shell` |
@@ -36,8 +36,9 @@ contract, update ARCHITECTURE.md, the code and the tests in the same change.
    the `work/` vs `runs/` split and the CLAUDE.md renaming in QA copies intact.
 4. **Measure, don't judge, where possible.** Harness runs, usage numbers and the
    comparison belong to the helper. Every metric is reported and compared on its
-   own; the **only composite is the QA score** (weighted mean of the four QA
-   criteria, weights in `rubric/rubric.toml`, computed in `compare.qa_score`).
+   own; the **only composite is the QA score** (weighted mean of the evaluator's
+   correctness, robustness and design, the measured performance score and the issues
+   score; weights in `rubric/rubric.toml`, computed in `compare.qa_score`).
    **No overall ranking.** Tool calls and time are recorded exactly as the completion notices report them,
    tokens and cost come from the builder's transcript (`usage.py`; the notice's token number is only the final context size),
    and the exact model ID exactly as the subagent's `MODEL_ID:` line reports it (missing = `null`, never guessed).

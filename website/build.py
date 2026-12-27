@@ -41,7 +41,7 @@ TITLES = {"qa_score": "QA score", "acceptance_pass_rate": "Acceptance tests pass
           "perf_mixed_rps": "Mixed throughput", "perf_write_rps": "Write throughput",
           "perf_mixed_p99_ms": "Mixed load p99 latency", "perf_directory_calls": "Upstream calls"}
 UNIT_SUFFIX = re.compile(r"_(ms|s|mb|rps)$")    # for metrics without a title above
-BLURBS = {"qa_score": "Weighted mean of the evaluator's scores for correctness, robustness, design and performance.",
+BLURBS = {"qa_score": "Weighted mean of the evaluator's correctness, robustness and design, measured performance and found issues.",
           "acceptance_pass_rate": "Share of the task's shared black-box tests that the build passes.",
           "cost_usd": "API list price of every token the builder agent used.",
           "minutes": "How long the builder agent worked. Builders run in parallel on one machine."}
@@ -250,7 +250,7 @@ def index_html(runs: list[dict]) -> str:
 build of its own run first, and those gaps are then averaged. With few runs, small differences mean little.</p>
 <h2 id="quality">Quality and cost</h2><div class="grid">{"".join(ranking_html(x, names) for x in head)}</div>
 <h2 id="performance">Performance of the delivered programs</h2><div class="grid">{"".join(ranking_html(x, names) for x in speed)}</div>
-<h2 id="runs">Runs</h2><p>Bold marks the best value in the run. Each report has every metric, the charts and the QA findings.</p>
+<h2 id="runs">Runs</h2><p>Each report has the QA score with its weights, the charts and every metric ranked best first.</p>
 {"".join(run_html(r) for r in runs)}"""
         nav = '<a href="#rankings">Rankings</a><a href="#runs">Runs</a>'
     else:
@@ -281,7 +281,7 @@ Then every result is rebuilt, tested and graded the same way.</p>
 <li><b>Test.</b> Every delivery is rebuilt from a clean copy, then runs the task's shared acceptance tests and stress workload. No model is involved.</li>
 <li><b>Grade.</b> A separate evaluator agent per technology attacks the program with invalid input and stress, reviews the code, and scores it from 0 to 10 with evidence.</li>
 </ol>
-<p>The QA score is the weighted mean of the evaluator's four scores: {weights}.</p>
+<p>The QA score is the weighted mean of the evaluator's correctness, robustness and design scores, the performance measured on the stress workload and a score for the issues found: {weights}.</p>
 <h3>Read the numbers with care</h3>
 <ul>
 <li>One run is one sample. Agents vary between attempts, so small gaps may be noise.</li>

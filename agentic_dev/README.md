@@ -157,12 +157,22 @@ gets a 0 % acceptance pass rate.
 `finalize` writes `report.html` (open it in a browser), `report.md` and
 `charts/*.svg`. It opens with the task (the spec's title and overview; the HTML
 also lists every requirement in a collapsible section). Every metric is shown
-side by side for all technologies. The one composite is the **QA score**: the
-weighted mean of the four QA scores, with the weights in `rubric/rubric.toml`
-(correctness 0.40, robustness 0.25, design 0.20, performance 0.15, rationale
-in its comments; they are kept out of the evaluator's `RUBRIC.md`; a missing score is left out and the other weights
-renormalized). There is **no overall ranking**. The best value per metric is
-in bold, and costs and performance also show how many times worse than the best
+side by side for all technologies. The one composite is the **QA score**, the
+weighted mean of five components (weights in `rubric/rubric.toml`, kept out of the
+evaluator's `RUBRIC.md`; a missing one is left out and the others renormalized):
+
+| Component | Weight | Source |
+| --- | ---: | --- |
+| Correctness | 35% | QA evaluator, 0–10 in 0.1 steps |
+| Robustness | 20% | QA evaluator |
+| Design & code quality | 15% | QA evaluator |
+| Performance (measured) | 15% | shared stress workload: per metric 10 at the run's best, 0 at 10× worse (log scale), weighted mean (throughput ×2, each latency ×0.5, others ×1) |
+| Issues | 15% | 10 minus 2.5 per critical, 0.5 per major and 0.1 per minor issue the evaluator found |
+
+The evaluator still gives its own performance score; it is shown, but the QA score
+uses the measured one. The report prints this table with the score. There is
+**no overall ranking**. Every comparison lists the technologies from best to worst
+(no bold), and costs and performance also show how many times worse than the best
 each technology is (`×1.8`). Every metric comes with a one-line explanation of
 what it measures (under its name in the HTML, in "What the metrics mean" in the
 Markdown).
@@ -171,24 +181,20 @@ Markdown).
 | --- | --- |
 | Correctness | delivery contract met, clean rebuild, own tests pass, shared acceptance pass rate |
 | Acceptance tests by tag | pass rate per test tag: functional, edge case, invalid input, robustness, … |
-| QA evaluation | the weighted QA score; the evaluator's 0–10 scores for correctness, robustness, performance and design; issues found by severity |
+| QA evaluation | the weighted QA score; the evaluator's 0–10 scores for correctness, robustness, performance and design; the measured performance score; the issues score; issues found by severity |
 | Builder agent | cost (API list price), tokens (summed over every request), tool calls, time, lines of code (without installed dependencies), skills/agents it added |
-| Performance | program size (MB on disk after the clean rebuild: sources, build outputs and installed dependencies, without build caches), then every metric of the spec's stress workload (wall time, memory, start-up, throughput, fixed-rate p99 latency, …) |
+| Performance | program size (MB on disk after the clean rebuild: sources, build outputs and installed dependencies, without build caches), then every metric of the spec's stress workload (wall time, memory, start-up, throughput, fixed-rate p50 and p99 latency, …) |
 
 HTTP latency is measured only at a **fixed request rate** that is the same for
 every build (open loop). Under a back-to-back load a slower server gets fewer
 requests and so a shorter queue, and can show a better p99 than a faster one;
 that load is used for throughput only.
 
-Charts (light and dark mode, hover for exact values and ratios):
-
-* pass rate, overall and by test tag;
-* QA scores and issue counts;
-* builder cost, tokens, tool calls, time and lines of code;
-* quality against cost and time: four scatters, builder cost and builder time
-  each against the acceptance pass rate and the QA score (report.md also has them
-  as a table);
-* one panel per performance metric.
+Charts (light and dark mode, hover for exact values): two scatters, the QA score
+against builder cost and against builder time. Every technology has its own color,
+its name sits next to its dot in that color (with a leader line when it had to move
+away), and both axes are zoomed to the data. The report also has them as a table,
+plus the QA score with its components, and every metric ranked best first.
 
 Each technology keeps one color in every chart. QA anchors are in
 [rubric/RUBRIC.md](rubric/RUBRIC.md). `python3 -m agentic_bench finalize <run_id>`

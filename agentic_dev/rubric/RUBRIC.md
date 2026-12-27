@@ -9,7 +9,7 @@ others.
 
 ## Anchors for the QA evaluator
 
-Score from evidence you reproduced. Use the whole scale; half points are fine.
+Score from evidence you reproduced, to one decimal (steps of 0.1, e.g. 8.7, not only whole or half points). Use the whole scale; the anchors below mark the levels in between which you place a build.
 
 ### Correctness
 - **10**: every requirement works, including edge cases you tried beyond the harness.

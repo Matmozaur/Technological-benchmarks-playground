@@ -44,6 +44,8 @@ def validate(card: Any, tech: str, rubric: dict) -> list[str]:
         s = entry.get("score")
         if isinstance(s, bool) or not isinstance(s, (int, float)) or not 0 <= s <= 10:
             errors.append(f"scores.{cat}.score must be a number from 0 to 10")
+        elif abs(s * 10 - round(s * 10)) > 1e-6:
+            errors.append(f"scores.{cat}.score must have at most one decimal (steps of 0.1)")
         if not _text(entry.get("justification")):
             errors.append(f"scores.{cat}.justification must be a non-empty string")
     for extra in sorted(set(scores) - set(cats)):

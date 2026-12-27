@@ -390,7 +390,7 @@ def tool_agentic_results(args):
     rows = [[m["group"], m["name"], {"higher": "higher", "lower": "lower"}.get(m.get("better") or "", "")]
             + [_cell(m, t) for t in techs] for m in metrics]
     lines = [f"Results of run {run.name}: every metric compared on its own; the only composite is the "
-             "weighted QA score (qa_score); no overall ranking. Bold = best; xN = N times worse than the best.", "",
+             "weighted QA score (qa_score); no overall ranking. xN = N times worse than the best.", "",
              md_table(["group", "metric", "better"] + techs, rows)]
     if (run / "report.html").is_file():
         lines += ["", f"Report with charts: {rel(run / 'report.html')}"]
@@ -455,10 +455,11 @@ def tool_agentic_rubric(args):
         raise ToolError(f"cannot read {rel(path)}")
     cats = rubric.get("category") or []
     lines = [f"QA rubric v{rubric.get('version', '?')} ({rel(path)}): the four criteria the QA evaluator scores "
-             "0-10 (anchors in agentic_dev/rubric/RUBRIC.md, weight rationale in rubric.toml). The report shows each next to "
-             "the measured metrics, plus the QA score: their weighted mean with these weights. No overall ranking.", "",
+             "0-10 (anchors in agentic_dev/rubric/RUBRIC.md; QA score weights, issue penalties and the measured performance score in rubric.toml). The report shows each next to "
+             "the measured metrics, plus the QA score: the weighted mean of correctness, robustness, design, the "
+             "measured performance score and the issues score. No overall ranking.", "",
              md_table(["criterion", "name", "weight", "summary"],
-                      [[c.get("id"), c.get("name"), c.get("weight", 1), c.get("summary", "")] for c in cats])]
+                      [[c.get("id"), c.get("name"), ((rubric.get("score") or {}).get("weights") or {}).get(c.get("id"), c.get("weight", "-")), c.get("summary", "")] for c in cats])]
     return "\n".join(lines), rubric
 
 

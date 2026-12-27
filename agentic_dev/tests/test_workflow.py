@@ -122,21 +122,20 @@ class WorkflowTest(unittest.TestCase):
         fin = self.cli("finalize", "r1")
         self.assertNotIn("ranking", fin)
         self.assertEqual(fin["best_per_metric"]["Shared acceptance tests passed"], ["python"])
-        self.assertEqual(set(fin["charts"]), {"correctness", "qa", "agent", "performance", "cost_vs_correctness",
-                                              "cost_vs_qa", "time_vs_correctness", "time_vs_qa"})
+        self.assertEqual(set(fin["charts"]), {"cost_vs_qa", "time_vs_qa"})
         report = Path(fin["report"]).read_text()
         self.assertIn("## Task\n\n**wordfreq — word frequency counter (smoke spec)**", report)
-        self.assertIn("| QA score (weighted) |", report)
+        self.assertIn("| QA score (weighted) | ↑ higher |", report)
         self.assertIn("# smoke-wordfreq: r1", report)
         self.assertIn("Builder model: **sonnet** (`claude-sonnet-5-6 (not reported by 1)`), effort **medium**", report)
         self.assertIn("QA model: **opus** (`claude-opus-5-5 (not reported by 1)`), effort **high**", report)
         html = Path(fin["report_html"]).read_text()
         self.assertIn("Builder model <b>sonnet</b> (<code>claude-sonnet-5-6 (not reported by 1)</code>), "
                       "effort <b>medium</b>", html)
-        self.assertIn("charts/correctness.svg", report)
+        self.assertIn("charts/cost_vs_qa.svg", report)
         self.assertIn("<svg", Path(fin["report_html"]).read_text())
         runs = self.tmp / "runs" / "r1"
-        for rel in ("run.json", "results.json", "report.md", "report.html", "charts/qa.svg", "builds/python/build.json",
+        for rel in ("run.json", "results.json", "report.md", "report.html", "charts/time_vs_qa.svg", "builds/python/build.json",
                     "qa/python/scorecard.json", "qa/python/qa.json", "qa/python/harness_results/summary.json",
                     "qa/python/harness_results/acceptance.json"):
             self.assertTrue((runs / rel).is_file(), rel)

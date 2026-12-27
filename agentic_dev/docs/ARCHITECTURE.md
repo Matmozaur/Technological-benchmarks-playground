@@ -14,14 +14,13 @@ result is a **report of every metric side by side**:
 | --- | --- | --- |
 | Correctness | delivery contract met, clean rebuild, own tests pass, shared acceptance pass rate | helper |
 | Acceptance tests by tag | pass rate per test tag (functional, edge case, invalid input, …) | helper |
-| QA evaluation | QA score (weighted mean of the four); correctness, robustness, performance, design (0-10 each); issues by severity | QA evaluator (score: helper) |
+| QA evaluation | QA score (weighted, §9.1); correctness, robustness, performance, design (0-10 each, 0.1 steps); measured performance score; issues score; issues by severity | QA evaluator (scores: helper) |
 | Builder agent | cost, tokens, tool calls, time, lines of code, tooling it added | helper |
 | Performance | program size (MB on disk after the clean rebuild), then every metric of the spec's stress workload (time, memory, throughput, fixed-rate latency, …) | helper |
 
 Each metric is compared on its own: the best value is marked, and costs and
 performance also get the ratio to the best. The **only composite is the QA score**
-(`qa_score`, §9.1), the weighted mean of the four QA criteria with the weights in
-`rubric/rubric.toml`. **No overall ranking.**
+(`qa_score`, §9.1), the weighted mean of the evaluator's correctness, robustness and design scores, the measured performance score and the issues score, with the weights in `rubric/rubric.toml`. **No overall ranking.**
 
 Measurements belong to the deterministic helper (`python3 -m agentic_bench`); LLMs
 only judge what needs judgement, and they cite evidence.
@@ -318,10 +317,17 @@ and the valid scorecards into a flat list of metrics (§1 lists them). Each metr
 * `best`: the technologies with the best value (ties share it).
 * `ratio`: for costs and performance only: how many times worse than the best.
 * `detail`: extra text per value, e.g. `63/66` for pass rates.
-* `qa_score` (group QA evaluation, 0-10, higher is better) = Σ wᵢ·scoreᵢ / Σ wᵢ over
-  the criteria that have a score, `wᵢ` = `weight` in `rubric/rubric.toml` (a criterion
-  without one counts 1); `null` if there is no score. Computed only in
-  `compare.qa_score`.
+* `qa_score` (group QA evaluation, 0-10, higher is better) = Σ wᵢ·cᵢ / Σ wᵢ over the
+  components that have a value, `wᵢ` from `rubric.toml` `[score] weights`: the
+  evaluator's correctness, robustness and design; `perf_score` in place of the
+  evaluator's performance score; and `issues_score`. `null` without a valid scorecard.
+  Computed only in `compare.qa_score`.
+* `perf_score` (0-10): for each directional metric of the spec's perf suite, r = its
+  `ratio` (times worse than the run's best) maps to 10·(1 − ln r / ln `zero_at`),
+  clamped to 0..10; weighted mean over the metrics (`[performance] weights`, default 1).
+  Relative to the run's line-up. `compare.perf_scores`.
+* `issues_score` (0-10) = max(0, 10 − Σ penalty per issue), penalties by severity in
+  `[issues] penalty`. `compare.issues_score`.
 * `program_size_mb` (group Performance): `summary.json` `program_size.mb` (see §7).
 * `description`: what the metric measures in plain words; every metric has one, and
   the report prints it under the metric's name (HTML) or in "What the metrics mean" (Markdown).
@@ -343,24 +349,20 @@ and the valid scorecards into a flat list of metrics (§1 lists them). Each metr
 * Both open with the task: the spec's H1 title and the overview paragraphs before
   its first `##` (`spec.describe`, read from the frozen `spec/SPEC.md`); the HTML
   also lists every requirement in a collapsible `<details>`.
-* `report.html`: self-contained. Inline charts, the all-metrics table (best in bold,
-  `×N` = times worse than the best, each metric's description under its name) and
-  each evaluator's summary, scores and issues.
-* `report.md`: the same tables, with the charts as images from `charts/`, plus a
-  "Quality against cost and time" table (pass rate, QA score, cost, tokens, time per technology)
-  and a "What the metrics mean" list (every metric's description, by group).
-* `charts/*.svg`: stdlib SVG, light and dark mode, hover tooltips.
-  * `correctness`: pass rate overall and per tag.
-  * `qa`: QA score, the four QA scores and issue counts.
-  * `agent`: cost, tokens, tool calls, time, lines of code.
-  * scatters of quality against cost (`cost_usd`) and time (builder minutes,
-    `wall_clock_s`): `cost_vs_correctness` and `time_vs_correctness` (acceptance
-    pass rate), `cost_vs_qa` and `time_vs_qa` (QA score).
-  * `performance`: one panel per stress metric.
-
-  Small multiples are horizontal bars, one panel per metric and one row per
-  technology. Every technology keeps the same color in every chart, and the best
-  technology's label is bold.
+* Every comparison lists the technologies from best to worst (`report.ranked`); nothing
+  is bold. Metrics without a direction keep the run order.
+* Both formats: the QA score with its components per technology (best first), "How the
+  QA score is computed" (component weights, issue penalties, the perf formula and the
+  weight of every perf metric, all from `rubric.toml`), the two charts, "QA score against
+  cost and time" (QA score, pass rate, cost, time), "All metrics, best first" (per group,
+  one row per metric with the technologies ranked; `×N` = times worse than the best) and
+  "What the metrics mean". No QA findings section (they stay in each `qa/<tech>/`).
+* `report.html` is self-contained (inline charts, each metric's description under its name);
+  `report.md` links the charts from `charts/`.
+* `charts/*.svg`: stdlib SVG, light and dark mode, hover tooltips. Only `cost_vs_qa` and
+  `time_vs_qa`: QA score against `cost_usd` and builder minutes. One color per technology,
+  labels in that color placed without overlaps (leader line when moved), axes zoomed to
+  the data (`charts.nice_range`).
 
 ### 9.4 `spread`: repeated runs
 

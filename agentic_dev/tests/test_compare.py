@@ -66,27 +66,45 @@ def by_id(results):
 
 
 class RubricTest(unittest.TestCase):
-    def test_four_qa_criteria_with_weights(self) -> None:
+    def test_qa_score_components_and_weights(self) -> None:
         self.assertEqual(scorecard.qa_categories(RUBRIC), QA_CATS)
         w = compare.qa_weights(RUBRIC)
-        self.assertEqual(w, {"correctness": 0.40, "robustness": 0.25, "performance": 0.15, "design": 0.20})
+        self.assertEqual(w, {"correctness": 0.35, "robustness": 0.20, "design": 0.15, "performance": 0.15,
+                             "issues": 0.15})
         self.assertAlmostEqual(sum(w.values()), 1.0)
+        self.assertEqual(compare.issue_penalties(RUBRIC), {"critical": 2.5, "major": 0.5, "minor": 0.1})
 
 
 class CompareTest(unittest.TestCase):
     def test_qa_score_is_the_weighted_mean(self) -> None:
-        c = card("go")
-        for cid, v in {"correctness": 10, "robustness": 6, "performance": 2, "design": 5}.items():
+        c = card("go", issues=[{"severity": "critical"}, {"severity": "minor"}])
+        for cid, v in {"correctness": 10, "robustness": 6, "performance": 0, "design": 5}.items():
             c["scores"][cid]["score"] = v
-        self.assertEqual(compare.qa_score(RUBRIC, c), 6.8)          # 4 + 1.5 + 0.3 + 1.0
-        c["scores"].pop("performance")                               # renormalize over 0.85
-        self.assertEqual(compare.qa_score(RUBRIC, c), round(6.5 / 0.85, 2))
-        self.assertIsNone(compare.qa_score(RUBRIC, {"scores": {}}))
+        self.assertEqual(compare.issues_score(RUBRIC, c), 7.4)       # 10 - 2.5 - 0.1
+        # the evaluator's performance score is ignored; the measured one counts
+        self.assertEqual(compare.qa_score(RUBRIC, c, perf=8.0), round(3.5 + 1.2 + 0.75 + 1.2 + 1.11, 2))
+        self.assertEqual(compare.qa_score(RUBRIC, c), round((3.5 + 1.2 + 0.75 + 1.11) / 0.85, 2))  # no perf
+        self.assertEqual(compare.issues_score(RUBRIC, card("go", issues=[{"severity": "critical"}] * 5)), 0.0)
         self.assertIsNone(compare.qa_score(RUBRIC, None))
-        m = by_id(compare.compute(RUBRIC, data()))["qa_score"]
-        self.assertEqual(m["values"], {"python": 6.0, "go": 8.0, "rust": 1.0})
-        self.assertEqual((m["group"], m["better"], m["best"]), ("QA evaluation", "higher", ["go"]))
-        self.assertIn("correctness 40%", m["description"])
+        m = by_id(compare.compute(RUBRIC, data()))
+        # perf: python 2x worse than go on both metrics -> 10 * (1 - log 2 / log 10) = 6.99; rust unmeasured
+        self.assertEqual(m["perf_score"]["values"], {"python": 6.99, "go": 10.0, "rust": None})
+        self.assertEqual(m["issues_score"]["values"], {"python": 9.5, "go": 10.0, "rust": 10.0})
+        self.assertEqual(m["qa_score"]["values"], {"python": 6.67, "go": 8.6, "rust": 2.59})
+        self.assertEqual((m["qa_score"]["group"], m["qa_score"]["better"], m["qa_score"]["best"]),
+                         ("QA evaluation", "higher", ["go"]))
+        self.assertIn("correctness 35%", m["qa_score"]["description"])
+        self.assertIn("performance (measured) 15%", m["qa_score"]["description"])
+
+    def test_perf_score_log_scale_and_weights(self) -> None:
+        ms = [compare.metric("perf_mixed_rps", "rps", "Performance", {"a": 1000.0, "b": 100.0, "c": 10.0},
+                             better="higher", ratio=True),
+              compare.metric("perf_startup_s", "s", "Performance", {"a": 1.0, "b": 1.0, "c": None},
+                             better="lower", ratio=True)]
+        s = compare.perf_scores(RUBRIC, ms, ["a", "b", "c"])
+        self.assertEqual(s["a"], 10.0)
+        self.assertEqual(s["b"], round((2 * 0.0 + 10.0) / 3, 2))      # 10x worse throughput = 0, weight 2
+        self.assertEqual(s["c"], 0.0)                                  # 100x worse, clamped; startup missing
 
     def test_no_overall_score_or_ranking(self) -> None:
         r = compare.compute(RUBRIC, data())
@@ -137,26 +155,26 @@ class CompareTest(unittest.TestCase):
 
 
 class ChartsTest(unittest.TestCase):
-    def test_svgs_parse_and_follow_the_mark_rules(self) -> None:
+    def test_only_the_qa_score_scatters_zoomed_and_labeled(self) -> None:
         r = compare.compute(RUBRIC, data())
         run = {"run_id": "r1", "spec": {"name": "log-analyzer"},
                "technologies": [{"id": "python", "label": "Python 3.12"}, {"id": "go", "label": "Go"}, {"id": "rust"}]}
         svgs = report.build_charts(r, run)
-        self.assertEqual(set(svgs), {"correctness", "qa", "agent", "performance", "cost_vs_correctness",
-                                     "cost_vs_qa", "time_vs_correctness", "time_vs_qa"})
+        self.assertEqual(set(svgs), {"cost_vs_qa", "time_vs_qa"})
         self.assertIn("Builder time", svgs["time_vs_qa"])
         self.assertIn("QA score (weighted)", svgs["cost_vs_qa"])
-        self.assertIn("QA score (weighted)", svgs["qa"])                # a bar panel too
         for name, svg in svgs.items():
             with self.subTest(name):
                 root = ET.fromstring(svg)
                 self.assertTrue(root.tag.endswith("svg"))
                 self.assertIn("prefers-color-scheme:dark", svg)
                 self.assertIn("<title>", svg)                 # hover tooltip on every mark
-        self.assertIn("Go: 1 s · best", svgs["performance"])
-        self.assertIn("Python 3.12: 2 s · ×2 vs best", svgs["performance"])
-        self.assertIn("not measured", svgs["performance"])   # rust produced no perf.json
-        self.assertIn('class="c1"', svgs["agent"])           # python keeps slot 1 everywhere
+                self.assertIn('class="l lb c1"', svg)         # python's label in python's color
+                self.assertIn('class="c2 ring"', svg)         # go's dot in go's color
+
+    def test_nice_range_zooms(self) -> None:
+        self.assertEqual(charts.nice_range(8.32, 9.4, floor=0, ceil=10), [8.0, 8.5, 9.0, 9.5, 10.0])
+        self.assertEqual(charts.nice_range(0.2, 0.9, floor=0)[0], 0.0)
 
     def test_fmt_and_ticks(self) -> None:
         self.assertEqual(charts.fmt(412_000, "tokens"), "412K")
@@ -185,30 +203,38 @@ class ChartsTest(unittest.TestCase):
                                                                {"id": "go", "label": "Go"}, {"id": "rust"}]})
             d = data()
             r = compare.compute(RUBRIC, d)
-            files = report.write(layout, r, {t: d[t]["scorecard"] for t in d})
-            self.assertEqual(len(files), 8)
+            files = report.write(layout, r, {t: d[t]["scorecard"] for t in d}, RUBRIC)
+            self.assertEqual(set(files), {"cost_vs_qa", "time_vs_qa"})
             md = layout.report_md.read_text()
-            self.assertIn("![Correctness: shared acceptance tests](charts/correctness.svg)", md)
-            self.assertIn("| Shared acceptance tests passed | ↑ higher | 90% (45/50) | **100% (50/50)** | 0% (0/50) |", md)
-            self.assertIn("| Builder tokens | ↓ lower | 200K (10K output) ×4 | 100K (10K output) ×2 | **50K (10K output)** |", md)
-            self.assertIn("| Builder cost | ↓ lower | $2.00 ×4 | $1.00 ×2 | **$0.50** |", md)
+            self.assertNotIn("**", md.split("## All metrics")[1].split("## What")[0])     # no bold in rankings
+            self.assertIn("| Shared acceptance tests passed | ↑ higher | Go: 100% (50/50) | Python 3.12: 90% (45/50) "
+                          "| rust: 0% (0/50) |", md)
+            self.assertIn("| Builder cost | ↓ lower | rust: $0.50 | Go: $1.00 ×2 | Python 3.12: $2.00 ×4 |", md)
+            self.assertIn("| QA score (weighted) | ↑ higher | Go: 8.6 | Python 3.12: 6.67 | rust: 2.59 |", md)
             self.assertNotIn("Overall", md)
+            self.assertNotIn("QA findings", md)
+            self.assertNotIn("**major** (robustness): t", md)
             self.assertIn("## Task\n\n**log-analyzer — access-log summary tool**\n\nReads access logs.\n", md)
             self.assertNotIn("Interface", md)
-            self.assertIn("| QA score (weighted) | ↑ higher | 6 | **8** | 1 |", md)
-            self.assertIn("![Time against QA score](charts/time_vs_qa.svg)", md)
-            self.assertIn("| Technology | Shared acceptance tests passed | QA score (weighted) | Builder cost | Builder tokens | Builder time |", md)
+            self.assertIn("### How the QA score is computed", md)
+            self.assertIn("| Performance (measured) | 15% | shared stress workload, see below |", md)
+            self.assertIn("critical −2.5, major −0.5, minor −0.1", md)
+            self.assertIn("| wall_s | 1 |", md)
+            q = md.split("## QA score\n")[1]
+            self.assertLess(q.index("| Go |"), q.index("| Python 3.12 |"))             # best QA score first
+            self.assertIn("![QA score against builder time](charts/time_vs_qa.svg)", md)
+            self.assertIn("| Technology | QA score (weighted) | Shared acceptance tests passed | Builder cost | "
+                          "Builder time |", md)
             html = layout.report_html.read_text()
             self.assertIn("<svg", html)
             self.assertIn("<p>Second paragraph.</p>", html)
             self.assertIn("<details><summary>All 1 requirements</summary><ul><li><b>FR-1</b> (MUST) count lines</li>", html)
-            self.assertIn('<h2 id="cost_vs_qa">Cost against QA score</h2>', html)
-            self.assertIn('<td class="best">100% (50/50)</td>', html)
-            self.assertIn("| program_size_mb | ↓ lower | 40 MB ×4 | **10 MB** | – |", md)
+            self.assertIn('<h2 id="cost_vs_qa">QA score against builder cost</h2>', html)
+            self.assertNotIn('class="best"', html)
+            self.assertNotIn("findings", html)
             self.assertIn("## What the metrics mean", md)
             self.assertIn("- **Builder tokens**: input, cached and output tokens", md)
             self.assertIn('<span class="desc">non-blank lines of source', html)
-            self.assertIn("**major** (robustness): t", md)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
@@ -229,6 +255,7 @@ class ScorecardTest(unittest.TestCase):
             "scores.design is missing": lambda c: c["scores"].pop("design"),
             "scores.cost is not a QA category": lambda c: c["scores"].update(cost={"score": 1, "justification": "x"}),
             "from 0 to 10": lambda c: c["scores"]["robustness"].update(score=11),
+            "one decimal": lambda c: c["scores"]["robustness"].update(score=8.25),
             "justification": lambda c: c["scores"]["robustness"].update(justification=" "),
             "severity": lambda c: c["issues"][0].update(severity="info"),
             "issues[0].category": lambda c: c["issues"][0].update(category="cost"),

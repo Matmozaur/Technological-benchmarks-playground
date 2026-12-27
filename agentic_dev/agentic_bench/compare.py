@@ -3,10 +3,12 @@
 Every metric is compared on its own: its value per technology, which technologies
 have the best value, and, for costs and performance, how many times worse than the
 best each one is. The one composite is the QA score (`qa_score`): the weighted mean
-of the four QA criteria, weights from rubric.toml. There is no overall ranking.
+of the evaluator's correctness, robustness and design scores, the measured performance
+score and the issues score, weights from rubric.toml [score]. There is no overall ranking.
 """
 from __future__ import annotations
 
+import math
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -61,19 +63,76 @@ def metric(mid: str, name: str, group: str, values: dict[str, Any], *, unit: str
 
 
 def qa_weights(rubric: dict) -> dict[str, float]:
-    """category id -> weight from rubric.toml (a category without `weight` counts 1)."""
+    """QA score component -> weight, from rubric.toml [score] weights (older rubrics: the
+    categories' `weight`, 1 when missing)."""
+    w = (rubric.get("score") or {}).get("weights")
+    if w:
+        return {k: float(v) for k, v in w.items()}
     return {c["id"]: float(c.get("weight", 1.0)) for c in rubric["category"]}
 
 
-def qa_score(rubric: dict, card: dict | None) -> float | None:
-    """Weighted mean (0-10) of the QA scores in `card`, weights from rubric.toml. A missing
-    category is left out and the remaining weights are renormalized; None if no score at all."""
+def issue_penalties(rubric: dict) -> dict[str, float]:
+    return {k: float(v) for k, v in ((rubric.get("issues") or {}).get("penalty")
+                                    or {"critical": 2.5, "major": 0.5, "minor": 0.1}).items()}
+
+
+def issues_score(rubric: dict, card: dict | None) -> float | None:
+    """10 minus the penalty of every issue in `card` by severity, floored at 0; None without a card."""
+    if card is None:
+        return None
+    pen = issue_penalties(rubric)
+    lost = sum(pen.get(i.get("severity"), 0.0) for i in card.get("issues") or [] if isinstance(i, dict))
+    return round(max(0.0, 10.0 - lost), 2)
+
+
+def perf_scores(rubric: dict, perf_metrics: list[dict], techs: list[str]) -> dict[str, float | None]:
+    """Measured performance score per technology, 0-10 (rubric.toml [performance]): per metric
+    10 * (1 - log(r) / log(zero_at)) for r = times worse than the run's best, clamped, then the
+    weighted mean over the metrics the technology has a value for."""
+    cfg = rubric.get("performance") or {}
+    zero = max(1.0001, float(cfg.get("zero_at", 10.0)))
+    mw = {k: float(v) for k, v in (cfg.get("weights") or {}).items()}
+    out: dict[str, float | None] = {}
+    for t in techs:
+        total = wsum = 0.0
+        for m in perf_metrics:
+            r = (m.get("ratio") or {}).get(t)
+            if m.get("better") not in ("higher", "lower") or not _num(r):
+                continue
+            w = mw.get(m["id"].removeprefix("perf_"), 1.0)
+            s = 10.0 * (1.0 - math.log(max(1.0, r)) / math.log(zero))
+            total += w * min(10.0, max(0.0, s))
+            wsum += w
+        out[t] = round(total / wsum, 2) if wsum else None
+    return out
+
+
+def qa_components(rubric: dict, card: dict | None, perf: float | None = None) -> dict[str, float | None]:
+    """The QA score's components for one technology: the evaluator's scores (performance
+    replaced by the measured `perf`) and the issues score."""
     scores = (card or {}).get("scores") or {}
+    out: dict[str, float | None] = {}
+    for cid in qa_weights(rubric):
+        if cid == "performance":
+            out[cid] = perf
+        elif cid == "issues":
+            out[cid] = issues_score(rubric, card)
+        else:
+            e = scores.get(cid)
+            out[cid] = float(e["score"]) if isinstance(e, dict) and _num(e.get("score")) else None
+    return out
+
+
+def qa_score(rubric: dict, card: dict | None, perf: float | None = None) -> float | None:
+    """Weighted mean (0-10) of qa_components(), weights from rubric.toml [score]. A missing
+    component is left out and the remaining weights are renormalized; None without a scorecard."""
+    if card is None:
+        return None
+    comp = qa_components(rubric, card, perf)
     total = wsum = 0.0
     for cid, w in qa_weights(rubric).items():
-        e = scores.get(cid)
-        if isinstance(e, dict) and _num(e.get("score")) and w > 0:
-            total += w * float(e["score"])
+        if _num(comp.get(cid)) and w > 0:
+            total += w * float(comp[cid])
             wsum += w
     return round(total / wsum, 2) if wsum else None
 
@@ -158,30 +217,7 @@ def compute(rubric: dict, data: dict[str, dict]) -> dict:
                               better="higher", detail=det, scale_max=100,
                               description=f"share of the shared acceptance tests tagged `{tag}` that passed"))
 
-    # ---- QA evaluation
-    weights = qa_weights(rubric)
-    wtot = sum(weights.values()) or 1.0
-    metrics.append(metric("qa_score", "QA score (weighted)", GROUPS[2],
-                          {t: qa_score(rubric, data[t].get("scorecard")) for t in techs}, unit="/10",
-                          better="higher", scale_max=10,
-                          description="weighted mean of the QA criteria: " + ", ".join(
-                              f"{c['id']} {weights[c['id']] / wtot:.0%}" for c in rubric["category"])))
-    for c in rubric["category"]:
-        vals = {}
-        for t in techs:
-            e = ((data[t].get("scorecard") or {}).get("scores") or {}).get(c["id"])
-            vals[t] = float(e["score"]) if isinstance(e, dict) and _num(e.get("score")) else None
-        metrics.append(metric(f"qa_{c['id']}", f"QA: {c['name']}", GROUPS[2], vals, unit="/10", better="higher",
-                              scale_max=10, description=c.get("summary", "")))
-    for sev in ("critical", "major", "minor"):
-        vals = {}
-        for t in techs:
-            card = data[t].get("scorecard")
-            vals[t] = None if card is None else sum(1 for i in card.get("issues") or []
-                                                    if isinstance(i, dict) and i.get("severity") == sev)
-        metrics.append(metric(f"issues_{sev}", f"Issues found: {sev}", GROUPS[2], vals, better="lower",
-                              description=f"{sev} issues the QA evaluator found and backed with evidence "
-                                          "(severities in rubric/RUBRIC.md)"))
+    qa_at = len(metrics)
 
     # ---- builder agent
     tot = {t: b[t].get("totals") or {} for t in techs}
@@ -228,6 +264,7 @@ def compute(rubric: dict, data: dict[str, dict]) -> dict:
                                       "without .git, the spec copies and the build caches listed in the "
                                       "technology profile; runtimes installed outside the delivery are not counted"))
     perf: dict[str, dict] = {}
+    perf_ms: list[dict] = []
     for t in techs:
         for m in (data[t].get("perf") or {}).get("metrics") or []:
             if isinstance(m, dict) and m.get("name"):
@@ -236,9 +273,52 @@ def compute(rubric: dict, data: dict[str, dict]) -> dict:
     for name, p in sorted(perf.items()):
         meta = p["meta"]
         vals = {t: p["values"].get(t) for t in techs}
-        metrics.append(metric(f"perf_{name}", name, GROUPS[4], vals, unit=meta.get("unit", ""),
+        perf_ms.append(metric(f"perf_{name}", name, GROUPS[4], vals, unit=meta.get("unit", ""),
                               better=meta.get("better") if meta.get("better") in ("higher", "lower") else None,
                               ratio=True, description=meta.get("description", "")))
+    metrics += perf_ms
+    measured = perf_scores(rubric, perf_ms, techs)
+
+    # ---- QA evaluation (after performance: the QA score uses the measured performance score)
+    weights = qa_weights(rubric)
+    wtot = sum(weights.values()) or 1.0
+    cards = {t: data[t].get("scorecard") for t in techs}
+    names = {"correctness": "correctness", "robustness": "robustness", "design": "design",
+             "performance": "performance (measured)", "issues": "issues"}
+    qa: list[dict] = [metric("qa_score", "QA score (weighted)", GROUPS[2],
+                             {t: qa_score(rubric, cards[t], measured.get(t)) for t in techs}, unit="/10",
+                             better="higher", scale_max=10,
+                             description="weighted mean of " + ", ".join(
+                                 f"{names.get(c, c)} {w / wtot:.0%}" for c, w in weights.items())
+                             + " (weights and formulas in rubric/rubric.toml)")]
+    for c in rubric["category"]:
+        vals = {}
+        for t in techs:
+            e = ((cards[t] or {}).get("scores") or {}).get(c["id"])
+            vals[t] = float(e["score"]) if isinstance(e, dict) and _num(e.get("score")) else None
+        extra = " (the evaluator's view; the QA score uses the measured performance score)" \
+            if c["id"] == "performance" else ""
+        qa.append(metric(f"qa_{c['id']}", f"QA: {c['name']}", GROUPS[2], vals, unit="/10", better="higher",
+                         scale_max=10, description=c.get("summary", "") + extra))
+    qa.append(metric("perf_score", "Performance score (measured)", GROUPS[2],
+                     {t: (measured.get(t) if cards[t] is not None or measured.get(t) is not None else None)
+                      for t in techs}, unit="/10", better="higher", scale_max=10,
+                     description="from the shared stress workload: per metric 10 at the run's best, 0 at "
+                                 f"{float((rubric.get('performance') or {}).get('zero_at', 10)):g} times worse "
+                                 "(log scale), weighted mean over the metrics"))
+    pen = issue_penalties(rubric)
+    qa.append(metric("issues_score", "Issues score", GROUPS[2],
+                     {t: issues_score(rubric, cards[t]) for t in techs}, unit="/10", better="higher", scale_max=10,
+                     description="10 minus " + ", ".join(f"{v:g} per {k}" for k, v in pen.items())
+                                 + " issue, floored at 0"))
+    for sev in ("critical", "major", "minor"):
+        vals = {t: None if cards[t] is None else sum(1 for i in cards[t].get("issues") or []
+                                                     if isinstance(i, dict) and i.get("severity") == sev)
+                for t in techs}
+        qa.append(metric(f"issues_{sev}", f"Issues found: {sev}", GROUPS[2], vals, better="lower",
+                         description=f"{sev} issues the QA evaluator found and backed with evidence "
+                                     "(severities in rubric/RUBRIC.md)"))
+    metrics[qa_at:qa_at] = qa
     return {"schema_version": "3.0", "technologies": techs, "groups": list(GROUPS), "metrics": metrics,
             "warnings": warnings}
 

@@ -460,7 +460,7 @@ def finalize(cfg: dict, run_id: str) -> dict:
                "harness_sha256": sorted({s for d in data.values() if (s := (d["harness"] or {}).get("harness_sha256"))}),
                "computed_at": util.now_iso(), **results}
     util.write_json(layout.results_json, results)
-    chart_files = _report.write(layout, results, {t: d["scorecard"] for t, d in data.items()})
+    chart_files = _report.write(layout, results, {t: d["scorecard"] for t, d in data.items()}, rubric)
     best = {m["name"]: m["best"] for m in results["metrics"]
             if m["best"] and len(m["best"]) < len(results["technologies"])}
     return {"run_id": run_id, "best_per_metric": best, "warnings": results["warnings"],

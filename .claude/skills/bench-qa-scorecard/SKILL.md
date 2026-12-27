@@ -6,7 +6,7 @@ description: Exact format of the agentic_bench QA scorecard.json and QA_REPORT.m
 # Scorecard
 
 Write `scorecard.json` in your WORKSPACE. Score against the anchors in
-`RUBRIC.md`; use the whole 0–10 scale (half points are fine). Every
+`RUBRIC.md`; use the whole 0–10 scale, to one decimal (steps of 0.1). Every
 justification names the evidence: a command, a harness test id, a file:line.
 
 ```json
