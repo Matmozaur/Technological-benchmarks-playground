@@ -78,8 +78,7 @@ build of its own run first, and those gaps are then averaged. With few runs, sma
 <ul>
 <li>One run is one sample. Agents vary between attempts, so small gaps may be noise.</li>
 <li>QA scores are judgements by a model, backed by evidence listed in each report.</li>
-<li>Throughput is capped by the load client at about 4,000 requests per second, so only clearly slower builds stand out.</li>
-<li>Start-up time is checked every 0.1 s. Smaller differences mean nothing.</li>
+<li>Measured with an older test client: <code>20261227-121740-meeting-rooms</code>. There, throughput is capped at about 4,000 requests per second, so only clearly slower builds stand out, and start-up time has a step of 0.1 s.</li>
 <li>Performance values depend on the machine. Compare them within a run.</li>
 </ul>
 </main></body></html>
