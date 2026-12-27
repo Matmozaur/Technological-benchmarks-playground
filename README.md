@@ -34,7 +34,7 @@ generated locally as `MANUAL.html` (gitignored).
 
 ### [website](website/)
 
-The public site with the agentic_dev results, rankings and run reports:
+The public site with the agentic_dev results: a short summary, one dashboard per task (repeated runs combined by median) and the run reports:
 <https://matmozaur.github.io/Technological-benchmarks-playground/>. It shows only the runs copied
 into `website/published/`. See [website/README.md](website/README.md).
 

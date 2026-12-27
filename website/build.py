@@ -5,16 +5,17 @@
     build.py build          published/ -> _site/
     build.py deploy         have GitHub build and publish the site from main
 
-Only runs in published/ appear on the site. Each run page is the run's own
-report.html, unchanged except for a link back to the main page.
+Only runs in published/ appear on the site. The main page sums up every task and links
+to one dashboard per task (its runs combined by median); each run page is the run's own
+report.html, unchanged except for links back.
 """
 from __future__ import annotations
 
 import argparse
 import json
-import math
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 from html import escape as e
@@ -23,7 +24,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 sys.path.insert(0, str(REPO / "agentic_dev"))
-from agentic_bench import compare  # noqa: E402
+from agentic_bench import compare, report  # noqa: E402
 from agentic_bench.charts import fmt  # noqa: E402
 
 PUBLISHED, SITE, RUNS = HERE / "published", HERE / "_site", REPO / "agentic_dev" / "runs"
@@ -33,7 +34,6 @@ SOURCES = ("website", "agentic_dev/agentic_bench", "agentic_dev/rubric", ".githu
 FILES = ("run.json", "results.json", "report.html")
 RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 PRIVATE_PATH = re.compile(r"/home/|/Users/|/mnt/[a-z]/|[A-Z]:\\Users")
-HEADLINE = ("qa_score", "acceptance_pass_rate", "cost_usd", "minutes")
 TITLES = {"qa_score": "QA score", "acceptance_pass_rate": "Acceptance tests passed",
           "cost_usd": "Builder cost", "minutes": "Builder time",
           "program_size_mb": "Program size", "perf_peak_rss_mb": "Peak memory", "perf_startup_s": "Server start-up",
@@ -84,9 +84,18 @@ def load_published(root: Path) -> list[dict]:
 
 
 def task_of(html: str, fallback: str) -> tuple[str, str]:
-    """(title, first paragraph) of the report's Task card, still HTML-escaped."""
-    m = re.search(r'<h2 id="task">.*?<h3>(.*?)</h3>(?:<p>(.*?)</p>)?', html, re.S)
-    return (m.group(1), m.group(2) or "") if m else (e(fallback), "")
+    """(title, overview) of the report's Task card, still HTML-escaped: its opening paragraphs
+    (and example code) until about 200 characters, never the requirement lists."""
+    m = re.search(r'<h2 id="task">.*?<h3>(.*?)</h3>(.*?)(?:<details|</div>)', html, re.S)
+    if not m:
+        return e(fallback), ""
+    parts, size = [], 0
+    for block in re.findall(r"<p>.*?</p>|<pre>.*?</pre>", m.group(2), re.S):
+        parts.append(block)
+        size += len(re.sub(r"<[^>]+>", "", block))
+        if size >= 200 and not block.rstrip("</p>").endswith(":"):
+            break
+    return m.group(1), "".join(parts)
 
 
 def short_name(label: str) -> str:
@@ -98,95 +107,122 @@ def is_num(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def rank(runs: list[dict], mid: str) -> dict | None:
-    """Rank technologies on one metric over the runs that measured it.
+def site_slug(name: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-.") or "task"
 
-    Runs differ in task, models and line-up, so a value is first compared with the best
-    of its own run, then averaged: points behind the best for scores (arithmetic mean),
-    times worse than the best for costs and performance (geometric mean)."""
-    seen: dict[str, dict[str, list[float]]] = {}
-    meta, n_runs = None, 0
+
+def by_task(runs: list[dict]) -> list[tuple[str, list[dict]]]:
+    """[(task name, its runs newest first)], the task with the newest run first."""
+    groups: dict[str, list[dict]] = {}
+    for r in runs:                                   # runs come newest first
+        groups.setdefault(r["run"]["spec"]["name"], []).append(r)
+    return list(groups.items())
+
+
+def aggregate(runs: list[dict]) -> dict[str, dict]:
+    """Every metric of a task's runs, as one: each technology's value is the median over the
+    runs that measured it (`runs` says how many). Times-worse ratios are recomputed from the
+    medians. The newest run's metadata (name, unit, direction, description) wins."""
+    out: dict[str, dict] = {}
+    vals: dict[str, dict[str, list[float]]] = {}
     for r in runs:
-        m = r["metrics"].get(mid)
-        vals = {t: float(v) for t, v in (m or {}).get("values", {}).items() if is_num(v)}
-        if not vals or m.get("better") not in ("higher", "lower"):
-            continue
-        lower = m["better"] == "lower"
-        scored = m.get("unit") in ("%", "/10")
-        best = min(vals.values()) if lower else max(vals.values())
-        if not scored and min(vals.values()) <= 0:
-            continue    # no meaningful ratio
-        meta = meta or m
-        n_runs += 1
-        for t, v in vals.items():
-            s = seen.setdefault(t, {"rel": [], "val": []})
-            s["rel"].append(abs(best - v) if scored else (v / best if lower else best / v))
-            s["val"].append(v)
-    if meta is None:
+        for mid, m in r["metrics"].items():
+            out.setdefault(mid, {k: v for k, v in m.items() if k not in ("values", "ratio", "best", "detail")})
+            for t, v in (m.get("values") or {}).items():
+                if is_num(v):
+                    vals.setdefault(mid, {}).setdefault(t, []).append(float(v))
+    for mid, agg in out.items():
+        got = vals.get(mid, {})
+        agg["values"] = {t: statistics.median(v) for t, v in got.items()}
+        agg["runs"] = {t: len(v) for t, v in got.items()}
+        nums, agg["ratio"] = list(agg["values"].values()), {}
+        if agg.get("better") in ("higher", "lower") and nums and agg.get("unit") not in ("%", "/10") and min(nums) > 0:
+            lower = agg["better"] == "lower"
+            best = min(nums) if lower else max(nums)
+            agg["ratio"] = {t: round(v / best if lower else best / v, 2) for t, v in agg["values"].items()}
+    return out
+
+
+def task_techs(runs: list[dict]) -> tuple[list[str], dict[str, str]]:
+    """Technologies of a task's runs (newest run's order first) and their labels (newest wins)."""
+    techs: list[str] = []
+    labels: dict[str, str] = {}
+    for r in reversed(runs):
+        labels.update(r["labels"])
+    for r in runs:
+        techs += [t for t in r["techs"] if t not in techs]
+    return techs, labels
+
+
+def position(m: dict, t: str) -> int | None:
+    """1 + the number of technologies strictly better on metric m (ties share a position)."""
+    v = m["values"].get(t)
+    if not is_num(v) or m.get("better") not in ("higher", "lower"):
         return None
-    scored = meta.get("unit") in ("%", "/10")
+    if m["better"] == "lower":
+        return 1 + sum(1 for o in m["values"].values() if is_num(o) and o < v)
+    return 1 + sum(1 for o in m["values"].values() if is_num(o) and o > v)
+
+
+def titled(m: dict) -> dict:
+    """The metric with its website title as its name."""
+    name = TITLES.get(m["id"]) or UNIT_SUFFIX.sub("", m["name"].removeprefix("perf_")).replace("_", " ")
+    return {**m, "name": name[:1].upper() + name[1:], "description": BLURBS.get(m["id"]) or m.get("description", "")}
+
+
+def join(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def best_of(m: dict, names: dict[str, str]) -> str:
+    """'Go ($0.45)' for the best value of m; ties joined with 'and'."""
+    nums = {t: v for t, v in m["values"].items() if is_num(v)}
+    if not nums:
+        return "–"
+    top = (min if m["better"] == "lower" else max)(nums.values())
+    who = join([names.get(t, t) for t, v in nums.items() if v == top])
+    return f"{who} ({fmt(top, m.get('unit', ''))})"
+
+
+def highlights(agg: dict, techs: list[str], names: dict[str, str]) -> list[str]:
+    """A few lines that sum up one task's comparison (HTML)."""
+    out = []
+    qa = agg.get("qa_score")
+    if qa and qa["values"]:
+        top = [t for t in report.ranked(qa, techs) if is_num(qa["values"].get(t))][:3]
+        out.append("<b>Highest QA score</b>: " + " · ".join(f'{e(names.get(t, t))} {qa["values"][t]:.2f}' for t in top))
+    for mid, what in (("acceptance_pass_rate", "Most acceptance tests passed"), ("cost_usd", "Cheapest build"),
+                      ("minutes", "Quickest build")):
+        if agg.get(mid, {}).get("values"):
+            out.append(f"<b>{what}</b>: {e(best_of(agg[mid], names))}")
+    perf = perf_metrics(agg)
+    if perf:
+        wins = {t: sum(1 for m in perf if position(m, t) == 1) for t in techs}
+        most = max(wins.values())
+        lead = join([names.get(t, t) for t in techs if wins[t] == most])
+        out.append(f"<b>Best on the most performance metrics</b>: {e(lead)} ({most} of {len(perf)})")
+    return out
+
+
+def perf_metrics(agg: dict) -> list[dict]:
+    return [m for m in agg.values() if m["group"] == "Performance" and m.get("better") in ("higher", "lower")
+            and m["values"]]
+
+
+def summary_html(tasks: list[tuple[str, list[dict]]], names: dict[str, str]) -> str:
+    """Median QA score of every technology on every task, with its position within the task."""
+    aggs = [(name, aggregate(runs)["qa_score"]) for name, runs in tasks]
+    head = "".join(f'<th scope="col"><a href="tasks/{e(site_slug(n))}/index.html">{e(n)}</a></th>' for n, _ in aggs)
     rows = []
-    for t, s in seen.items():
-        k = len(s["rel"])
-        rel = sum(s["rel"]) / k if scored else math.exp(sum(map(math.log, s["rel"])) / k)
-        rows.append({"tech": t, "rel": round(rel, 2), "mean": sum(s["val"]) / k, "runs": k})
-    rows.sort(key=lambda x: (x["rel"], x["tech"]))
-    for row in rows:
-        row["rank"] = 1 + sum(o["rel"] < row["rel"] for o in rows)
-    return {"id": mid, "meta": meta, "scored": scored, "runs": n_runs, "rows": rows}
-
-
-# ------------------------------------------------------------------------ html
-def title_of(rk: dict) -> str:
-    name = TITLES.get(rk["id"]) or UNIT_SUFFIX.sub("", rk["meta"]["name"]).replace("_", " ")
-    return name[0].upper() + name[1:]
-
-
-def standings_html(ranks: list[dict], names: dict[str, str]) -> str:
-    by = {rk["id"]: {row["tech"]: row for row in rk["rows"]} for rk in ranks}
-    head = "".join(f'<th scope="col"><a href="#rank-{e(rk["id"])}">{e(title_of(rk))}</a></th>' for rk in ranks)
-    order = sorted(names, key=lambda t: (by["qa_score"].get(t, {}).get("rank", 99), names[t])) \
-        if "qa_score" in by else sorted(names, key=names.get)
-    body = []
-    for t in order:
+    for t in sorted(names, key=lambda t: names[t].lower()):
         cells = []
-        for rk in ranks:
-            row = by[rk["id"]].get(t)
-            if row is None:
-                cells.append('<td class="mute">–</td>')
-            else:
-                cells.append(f'<td{" class=first" if row["rank"] == 1 else ""}>{row["rank"]}</td>')
-        body.append(f'<tr><th scope="row">{e(names[t])}</th>{"".join(cells)}</tr>')
-    return (f'<div class="scroll" tabindex="0" role="region" aria-label="Position per measure"><table class="ranks">'
-            f'<thead><tr><th scope="col">Technology</th>{head}</tr></thead><tbody>{"".join(body)}</tbody></table></div>')
-
-
-def ranking_html(rk: dict, names: dict[str, str]) -> str:
-    m, unit = rk["meta"], rk["meta"].get("unit", "")
-    top = (m.get("scale_max") or max(r["mean"] for r in rk["rows"])) if rk["scored"] else max(r["rel"] for r in rk["rows"])
-    items = []
-    for row in rk["rows"]:
-        width = 100 * (row["mean"] if rk["scored"] else row["rel"]) / (top or 1)
-        if rk["scored"]:
-            value = fmt(round(row["mean"], 2 if unit == "/10" else 1), unit)
-            points = f'{row["rel"]:g} pt'
-            note = "best" if row["rel"] == 0 else f"{points} behind"
-        else:
-            value = f'×{row["rel"]:.{2 if row["rel"] < 10 else 1 if row["rel"] < 100 else 0}f}'
-            note = "best" if row["rel"] == 1 else (fmt(row["mean"], unit) if rk["runs"] == 1 else "")
-            if rk["runs"] == 1 and row["rel"] == 1:
-                note = f'best, {fmt(row["mean"], unit)}'
-        if row["runs"] < rk["runs"]:
-            note += f'{", " if note else ""}{row["runs"]} of {rk["runs"]} runs'
-        items.append(f'<li><span class="pos">{row["rank"]}</span><span class="tech">{e(names[row["tech"]])}</span>'
-                     f'<span class="track"><span class="bar" style="width:{width:.1f}%"></span></span>'
-                     f'<span class="val">{e(value)}</span><span class="note">{e(note)}</span></li>')
-    blurb = BLURBS.get(rk["id"]) or m.get("description", "")
-    blurb = blurb[:1].upper() + blurb[1:]
-    better = "Higher is better." if rk["scored"] else "Shown as times worse than the best build; ×1.00 is the best."
-    return (f'<section class="rank" id="rank-{e(rk["id"])}"><h3>{e(title_of(rk))}</h3>'
-            f'<p class="mute">{e(blurb.rstrip("."))}. {better} {rk["runs"]} run{"s" if rk["runs"] != 1 else ""}.</p>'
-            f'<ol>{"".join(items)}</ol></section>')
+        for _, qa in aggs:
+            v, pos = qa["values"].get(t), position(qa, t)
+            cells.append('<td class="mute">–</td>' if not is_num(v) else
+                         f'<td{" class=first" if pos == 1 else ""}>{v:.2f} <span class="pos">#{pos}</span></td>')
+        rows.append(f'<tr><th scope="row">{e(names[t])}</th>{"".join(cells)}</tr>')
+    return (f'<div class="scroll" tabindex="0" role="region" aria-label="QA score per task"><table class="ranks">'
+            f'<thead><tr><th scope="col">Technology</th>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
 
 
 def model_text(run: dict, key: str) -> str:
@@ -196,29 +232,24 @@ def model_text(run: dict, key: str) -> str:
     return text + (f', {sec["effort"]} effort' if sec.get("effort") else "")
 
 
-def run_html(r: dict) -> str:
-    title, overview = r["task"]
-    ms = [r["metrics"][i] for i in HEADLINE if i in r["metrics"]]
-    rows = []
-    qa = r["metrics"]["qa_score"]["values"]
-    for t in sorted(r["techs"], key=lambda t: -(qa.get(t) if is_num(qa.get(t)) else -1)):
-        cells = ""
-        for m in ms:
-            best = t in m["best"] and len(m["best"]) < len(r["techs"])
-            text = e(fmt(m["values"].get(t), m.get("unit", "")))
-            cells += f"<td><b>{text}</b></td>" if best else f"<td>{text}</td>"
-        rows.append(f'<tr><th scope="row">{e(r["labels"].get(t, t))}</th>{cells}</tr>')
-    head = "".join(f'<th scope="col">{e(TITLES[m["id"]])}</th>' for m in ms)
-    date = str(r["run"].get("created_at", ""))[:10]
-    n_warn = len(r["results"].get("warnings") or [])
-    warn = f'<p class="warn">This run has {n_warn} warning{"s" if n_warn != 1 else ""}; see its report.</p>' if n_warn else ""
-    return (f'<article class="run"><h3><a href="runs/{e(r["id"])}/index.html">{title}</a></h3>'
-            f'<p class="mute"><time datetime="{e(date)}">{e(date)}</time> · built by {e(model_text(r["run"], "build"))} · '
-            f'graded by {e(model_text(r["run"], "qa"))}</p>'
-            + (f"<p>{overview}</p>" if overview else "") + warn +
-            f'<div class="scroll" tabindex="0" role="region" aria-label="Results of {e(r["id"])}"><table><thead><tr>'
-            f'<th scope="col">Technology</th>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
-            f'<p><a class="more" href="runs/{e(r["id"])}/index.html">Full report of {e(r["id"])}</a></p></article>')
+def runs_note(runs: list[dict]) -> str:
+    n = len(runs)
+    return ("One run so far: the values are that run's." if n == 1 else
+            f"Values are medians over {n} runs of this task, each technology over the runs it took part in.")
+
+
+def task_card(name: str, runs: list[dict], names: dict[str, str]) -> str:
+    title, overview = runs[0]["task"]
+    techs, _ = task_techs(runs)
+    href = f"tasks/{e(site_slug(name))}/index.html"
+    date = str(runs[0]["run"].get("created_at", ""))[:10]
+    items = "".join(f"<li>{x}</li>" for x in highlights(aggregate(runs), techs, names))
+    return (f'<article class="run"><h3><a href="{href}">{title}</a></h3>'
+            f'<p class="mute">{len(runs)} run{"s" if len(runs) != 1 else ""} · {len(techs)} technologies · '
+            f'latest <time datetime="{e(date)}">{e(date)}</time>. {e(runs_note(runs))}</p>'
+            + overview +
+            f'<ul class="highlights">{items}</ul><p><a class="more" href="{href}">Open the {e(name)} dashboard →</a></p>'
+            "</article>")
 
 
 def old_harness_html(runs: list[dict]) -> str:
@@ -232,46 +263,47 @@ def old_harness_html(runs: list[dict]) -> str:
             "second, so only clearly slower builds stand out, and start-up time has a step of 0.1 s.</li>\n")
 
 
+def shell(title: str, body: str, nav: str, root: str = "") -> str:
+    css = (HERE / "style.css").read_text(encoding="utf-8") + report.BAR_CSS
+    desc = "Which technology lets an AI agent deliver correct, robust software on its own, and at what cost? Benchmark results."
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{e(title)}</title><meta name="description" content="{desc}">
+<meta property="og:title" content="{e(title)}"><meta property="og:description" content="{desc}">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23257de0' d='M1 2h14v3H1zM1 7h10v3H1zM1 12h6v3H1z'/%3E%3C/svg%3E">
+<style>{css}</style></head><body>
+<header><div class="wrap"><a class="brand" href="{root}index.html">Agentic development benchmark</a>
+<nav aria-label="Main">{nav}<a href="{root}index.html#method">Method</a><a href="{GITHUB}">GitHub</a></nav></div></header>
+<main class="wrap">
+{body}
+</main></body></html>
+"""
+
+
 def index_html(runs: list[dict]) -> str:
     names: dict[str, str] = {}
     for r in reversed(runs):    # the newest run's label wins
         names.update({t: short_name(r["labels"].get(t, t)) for t in r["techs"]})
-    perf = sorted({i for r in runs for i, m in r["metrics"].items() if m["group"] == "Performance"})
-    head = [x for x in (rank(runs, i) for i in HEADLINE) if x]
-    speed = [x for x in (rank(runs, i) for i in perf) if x]
+    tasks = by_task(runs)
     if runs:
-        specs = {r["run"]["spec"]["name"] for r in runs}
         count = lambda n, one, many: f"<b>{n}</b> {one if n == 1 else many}"  # noqa: E731
         facts = " · ".join((count(len(runs), "run", "runs"), count(len(names), "technology", "technologies"),
-                            count(len(specs), "task", "tasks")))
-        results = f"""<h2 id="rankings">Rankings</h2>
-<p>Position of each technology on each measure. There is no overall winner: which column matters depends on what you are building.</p>
-{standings_html(head + speed, names)}
-<p class="mute">1 is best, and equal results share a position. Runs differ in task, models and line-up, so each build is compared with the best
-build of its own run first, and those gaps are then averaged. With few runs, small differences mean little.</p>
-<h2 id="quality">Quality and cost</h2><div class="grid">{"".join(ranking_html(x, names) for x in head)}</div>
-<h2 id="performance">Performance of the delivered programs</h2><div class="grid">{"".join(ranking_html(x, names) for x in speed)}</div>
-<h2 id="runs">Runs</h2><p>Each report has the QA score with its weights, the charts and every metric ranked best first.</p>
-{"".join(run_html(r) for r in runs)}"""
-        nav = '<a href="#rankings">Rankings</a><a href="#runs">Runs</a>'
+                            count(len(tasks), "task", "tasks")))
+        results = f"""<h2 id="summary">Summary</h2>
+<p>Median QA score of each technology on each task, with its position within that task (#1 is best; equal scores share a position).
+There is no overall winner: tasks differ, and which measure matters depends on what you are building.</p>
+{summary_html(tasks, names)}
+<h2 id="tasks">Tasks</h2><p>Each dashboard combines the task's runs by median and ranks every measure on its own, with links to the full reports.</p>
+{"".join(task_card(n, rs, names) for n, rs in tasks)}"""
+        nav = '<a href="#summary">Summary</a><a href="#tasks">Tasks</a>'
     else:
         facts = "No results published yet"
-        results = '<h2 id="runs">Runs</h2><p>No runs have been published yet. Rankings and reports appear here with the first one.</p>'
-        nav = '<a href="#runs">Runs</a>'
+        results = ('<h2 id="tasks">Tasks</h2><p>No runs have been published yet. The summary and dashboards appear '
+                   "here with the first one.</p>")
+        nav = '<a href="#tasks">Tasks</a>'
     ws = compare.qa_weights(compare.load_rubric())
     weights = ", ".join(f"{c} {w / sum(ws.values()):.0%}" for c, w in ws.items())
-    css = (HERE / "style.css").read_text(encoding="utf-8")
-    desc = "Which technology lets an AI agent deliver correct, robust software on its own, and at what cost? Benchmark results."
-    return f"""<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Agentic development benchmark</title><meta name="description" content="{desc}">
-<meta property="og:title" content="Agentic development benchmark"><meta property="og:description" content="{desc}">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23257de0' d='M1 2h14v3H1zM1 7h10v3H1zM1 12h6v3H1z'/%3E%3C/svg%3E">
-<style>{css}</style></head><body>
-<header><div class="wrap"><a class="brand" href="index.html">Agentic development benchmark</a>
-<nav aria-label="Main">{nav}<a href="#method">Method</a><a href="{GITHUB}">GitHub</a></nav></div></header>
-<main class="wrap">
-<h1>Which technology lets an AI agent ship working software on its own?</h1>
+    return shell("Agentic development benchmark", f"""<h1>Which technology lets an AI agent ship working software on its own?</h1>
 <p class="lede">The same task goes to one AI agent per technology. Each builds it alone, in one shot, with nobody to answer questions.
 Then every result is rebuilt, tested and graded the same way.</p>
 <p class="facts">{facts}</p>
@@ -282,22 +314,68 @@ Then every result is rebuilt, tested and graded the same way.</p>
 <li><b>Test.</b> Every delivery is rebuilt from a clean copy, then runs the task's shared acceptance tests and stress workload. No model is involved.</li>
 <li><b>Grade.</b> A separate evaluator agent per technology attacks the program with invalid input and stress, reviews the code, and scores it from 0 to 10 with evidence.</li>
 </ol>
-<p>The QA score is the weighted mean of the evaluator's correctness, robustness and design scores and a score for the issues found: {weights}. Performance is not part of it: a build that serves more than 10 times slower than the best loses up to 1 robustness point (lag penalty), and the measured performance is ranked in its own section.</p>
+<p>The QA score is the weighted mean of the evaluator's correctness, robustness and design scores and a score for the issues found: {weights}. Performance is not part of it: a build that runs more than 10 times slower than the best loses up to 1 robustness point (lag penalty), and each performance metric is ranked on its own on the task dashboards.</p>
 <h3>Read the numbers with care</h3>
 <ul>
-<li>One run is one sample. Agents vary between attempts, so small gaps may be noise.</li>
+<li>One run is one sample. Agents vary between attempts, so small gaps may be noise. Repeated runs of a task are combined by median.</li>
 <li>QA scores are judgements by a model, backed by evidence listed in each report.</li>
-{old_harness_html(runs)}<li>Performance values depend on the machine. Compare them within a run.</li>
-</ul>
-</main></body></html>
-"""
+{old_harness_html(runs)}<li>Performance values depend on the machine. Compare them within a task.</li>
+</ul>""", nav)
+
+
+def task_html(name: str, runs: list[dict]) -> str:
+    """The dashboard of one task: its runs combined by median, every measure ranked on its own."""
+    agg = aggregate(runs)
+    techs, labels = task_techs(runs)
+    title, overview = runs[0]["task"]
+    out = ['<p><a href="../../index.html">← All tasks</a></p>', f"<h1>{title}</h1>",
+           overview,
+           f'<p class="facts">{e(runs_note(runs))} The full task description and every requirement are in the '
+           f'<a href="../../runs/{e(runs[0]["id"])}/index.html">latest report</a>.</p>']
+    qa = agg.get("qa_score")
+    if qa and qa["values"]:
+        out.append('<h2 id="qa">QA score</h2><div class="bars"><div class="card">'
+                   + report.bar_list(qa, techs, labels) + "</div></div>")
+        cols = [(i, h) for i, h in (("qa_correctness", "Correctness"), ("qa_robustness_adj", "Robustness"),
+                                    ("qa_design", "Design"), ("issues_score", "Issues score"),
+                                    ("lag_penalty", "Lag penalty")) if i in agg]
+        rows = "".join(
+            f'<tr><th scope="row">{e(labels.get(t, t))}</th><td>{e(fmt(qa["values"].get(t), "/10"))}</td>'
+            + "".join(f'<td>{e(fmt(agg[i]["values"].get(t), agg[i].get("unit", "")))}</td>' for i, _ in cols)
+            + "</tr>" for t in report.ranked(qa, techs))
+        out.append('<div class="scroll" tabindex="0" role="region" aria-label="QA score components"><table><thead><tr>'
+                   '<th scope="col">Technology</th><th scope="col">QA score</th>'
+                   + "".join(f'<th scope="col">{h}</th>' for _, h in cols)
+                   + f"</tr></thead><tbody>{rows}</tbody></table></div>")
+    head = [agg[i] for i in ("acceptance_pass_rate", "cost_usd", "minutes") if agg.get(i, {}).get("values")]
+    if head:
+        out.append('<h2 id="quality">Quality and cost</h2><div class="bars">'
+                   + "".join(report.bar_card(titled(m), techs, labels) for m in head) + "</div>")
+    perf = perf_metrics(agg)
+    if perf:
+        out.append('<h2 id="performance">Performance of the delivered programs</h2><p class="mute">Measured by the '
+                   "task's shared stress workload; not part of the QA score. Values depend on the machine.</p>"
+                   '<div class="bars">' + "".join(report.bar_card(titled(m), techs, labels) for m in perf) + "</div>")
+    items = "".join(
+        f'<li><a href="../../runs/{e(r["id"])}/index.html">{e(r["id"])}</a> '
+        f'<span class="mute">· {e(str(r["run"].get("created_at", ""))[:10])} · {len(r["techs"])} technologies · '
+        f'built by {e(model_text(r["run"], "build"))} · graded by {e(model_text(r["run"], "qa"))}'
+        + (f' · {len(r["results"]["warnings"])} warning(s)' if r["results"].get("warnings") else "") + "</span></li>"
+        for r in runs)
+    out.append(f'<h2 id="runs">Runs</h2><p>Each full report has the QA score with its weights, the charts and every '
+               f'metric ranked best first.</p><ul class="runs">{items}</ul>')
+    nav = '<a href="#qa">QA score</a><a href="#performance">Performance</a><a href="#runs">Runs</a>'
+    return shell(f"{name}: agentic development benchmark", "\n".join(out), nav, "../../")
 
 
 def run_page(r: dict) -> str:
     """The run's own report plus one link back to the main page."""
     if r["html"].count("<main>") != 1:
         raise SiteError(f"{r['id']}: report.html has an unexpected structure (no single <main>)")
-    return r["html"].replace("<main>", '<main><p><a href="../../index.html" style="color:inherit">← All benchmark runs</a></p>')
+    task = r["run"]["spec"]["name"]
+    back = (f'<p><a href="../../index.html" style="color:inherit">← All tasks</a> · '
+            f'<a href="../../tasks/{e(site_slug(task))}/index.html" style="color:inherit">{e(task)} dashboard</a></p>')
+    return r["html"].replace("<main>", "<main>" + back)
 
 
 # -------------------------------------------------------------------- commands
@@ -305,6 +383,7 @@ def build(published: Path = PUBLISHED, site: Path = SITE) -> list[dict]:
     runs = load_published(published)
     pages = {"index.html": index_html(runs), ".nojekyll": ""}
     pages.update({f"runs/{r['id']}/index.html": run_page(r) for r in runs})
+    pages.update({f"tasks/{site_slug(name)}/index.html": task_html(name, rs) for name, rs in by_task(runs)})
     if site.exists():
         shutil.rmtree(site)
     for rel, text in pages.items():

@@ -2,8 +2,14 @@
 
 <https://matmozaur.github.io/Technological-benchmarks-playground/>
 
-A static site (stdlib Python, no JavaScript, no model calls) with a main page
-(rankings and a summary of every run) and one page per run. It covers agentic_dev only.
+A static site (stdlib Python, no JavaScript, no model calls) with three kinds of page,
+covering agentic_dev only:
+
+* **Main page**: a short summary (median QA score of every technology on every task,
+  with its position within the task) and one card per task with a few highlights.
+* **Task dashboard** (`tasks/<spec>/`): all published runs of that task combined by
+  median, every measure ranked on its own as bars, best first, and links to the runs.
+* **Run page** (`runs/<run_id>/`): the run's own report.
 
 **`published/` decides what is on the site.** One directory per run, nothing else is read.
 
@@ -25,8 +31,8 @@ version, it asks you to regenerate it with `python3 -m agentic_bench finalize <r
 
 | File in `published/<run_id>/` | Use |
 | --- | --- |
-| `report.html` | The run page, as it is, plus one link back to the main page |
-| `results.json` | Values for the rankings and summaries |
+| `report.html` | The run page, as it is, plus links back to the main page and the task dashboard |
+| `results.json` | Values for the summary and the task dashboards |
 | `run.json` | Date, models and technology names; `make add` drops the local spec path |
 
 Logs, evidence, specs and harness files are never copied, and `.gitignore` keeps them
@@ -34,13 +40,13 @@ out even if you drop in a whole run directory. The report does list the spec's
 requirements, **including implied ones the builders were not shown**. Once those are
 public, a builder with web access could find them, so think twice before reusing that spec.
 
-## How the rankings work
+## How runs are combined
 
-Each measure has its own ranking; there is no overall one. Runs differ in task, models
-and line-up, so a value is first compared with the best of its own run, then averaged
-over the runs a technology took part in: points behind the best for scores, times
-worse than the best (geometric mean) for costs and performance. Missing values are left
-out, and "1 of 2 runs" marks a technology that some runs did not measure.
+Runs are grouped by task (the spec's name). On a task's dashboard each technology's
+value is the median over the runs of that task it took part in; missing values are
+left out, and times-worse ratios are recomputed from the medians. With one run, the
+values are that run's. Different tasks are never mixed into one number: the main page
+shows them side by side, and there is no overall ranking.
 
 ## Deployment
 

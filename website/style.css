@@ -30,18 +30,15 @@ thead th{vertical-align:bottom;font-size:13px;color:var(--mute)}
 .ranks td,.ranks thead th:not(:first-child){text-align:center}
 .ranks thead a{text-decoration:none}.ranks thead a:hover{text-decoration:underline}
 .ranks td.first{background:var(--first);font-weight:700}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:36px 48px;margin-top:20px}
-.rank ol{list-style:none;margin:10px 0 0;padding:0}
-.rank li{display:grid;grid-template-columns:22px 92px minmax(40px,1fr) 58px 112px;gap:10px;align-items:center;min-height:32px;max-width:none;font-size:15px;font-variant-numeric:tabular-nums}
-.pos{color:var(--mute);text-align:right}.tech{font-weight:600}.val{text-align:right}.note{color:var(--mute);font-size:13px;line-height:1.25}
-.track{height:12px;background:var(--track);border-radius:0 4px 4px 0}
-.bar{display:block;height:100%;background:var(--bar);border-radius:0 4px 4px 0}
+.ranks .pos{color:var(--mute);font-size:12px;font-weight:400}
 .run{border-top:1px solid var(--rule);padding:24px 0 14px}
 .run h3{font-size:20px}.warn{font-weight:600}.more{font-weight:600}
+.highlights{padding-left:20px;margin:0 0 12px}.highlights li{margin-bottom:4px}
+.runs{padding-left:20px}.runs li{margin-bottom:6px}
+.bars{margin-top:12px}
+pre{background:var(--surface);border:1px solid var(--rule);border-radius:6px;padding:10px 14px;overflow-x:auto;font-size:14px;max-width:75ch;margin:0 0 14px}
 .steps{padding-left:22px}.steps li{margin-bottom:8px}
 #method~h3{margin-top:26px}
 @media (max-width:520px){
 main.wrap{padding-top:32px}
-.rank li{grid-template-columns:18px 84px minmax(30px,1fr) 52px;gap:2px 8px;padding:4px 0}
-.note{grid-column:2/-1}th,td{padding:8px 10px}}
-@media (forced-colors:active){.bar{background:CanvasText}}
+th,td{padding:8px 10px}}

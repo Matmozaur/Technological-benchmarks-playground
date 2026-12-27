@@ -49,11 +49,38 @@ class SiteTest(unittest.TestCase):
         src = write_run(self.pub, "r1", {"go": 9.0, "csharp": 8.0})
         build.build(self.pub, self.site)
         index = (self.site / "index.html").read_text()
-        self.assertIn('href="runs/r1/index.html"', index)
+        self.assertIn('href="tasks/demo/index.html"', index)                  # summary links the dashboard
         self.assertIn("demo &amp; co", index)
+        self.assertIn("<b>Highest QA score</b>: Go 9.00 · C# 8.00", index)
+        task = (self.site / "tasks/demo/index.html").read_text()
+        self.assertIn('href="../../runs/r1/index.html"', task)                # dashboard links the report
+        self.assertIn("One run so far", task)
+        self.assertIn('<ol class="bar">', task)
         page = (self.site / "runs/r1/index.html").read_text()
-        link = '<p><a href="../../index.html" style="color:inherit">← All benchmark runs</a></p>'
-        self.assertEqual(page.replace(link, ""), (src / "report.html").read_text())   # as it is
+        back = ('<p><a href="../../index.html" style="color:inherit">← All tasks</a> · '
+                '<a href="../../tasks/demo/index.html" style="color:inherit">demo dashboard</a></p>')
+        self.assertEqual(page.replace(back, ""), (src / "report.html").read_text())   # as it is
+
+    def test_runs_of_a_task_are_combined_by_median(self):
+        write_run(self.pub, "a", {"go": 9.0, "c": 6.0}, cost={"go": 1.0, "c": 4.0}, created="2026-12-01T00:00:00+00:00")
+        write_run(self.pub, "b", {"go": 7.0, "c": 8.0}, cost={"go": 2.0, "c": 4.0}, created="2026-12-02T00:00:00+00:00")
+        write_run(self.pub, "c", {"go": 8.0, "java": 9.5}, cost={"go": 3.0, "java": 1.0},
+                  rss={"go": 5.0, "java": None}, created="2026-12-03T00:00:00+00:00")
+        tasks = build.by_task(build.load_published(self.pub))
+        self.assertEqual([(n, [r["id"] for r in rs]) for n, rs in tasks], [("demo", ["c", "b", "a"])])
+        agg = build.aggregate(tasks[0][1])
+        self.assertEqual(agg["qa_score"]["values"], {"go": 8.0, "java": 9.5, "c": 7.0})     # medians
+        self.assertEqual(agg["qa_score"]["runs"], {"go": 3, "java": 1, "c": 2})
+        self.assertEqual(agg["cost_usd"]["values"], {"go": 2.0, "java": 1.0, "c": 4.0})
+        self.assertEqual(agg["cost_usd"]["ratio"], {"go": 2.0, "java": 1.0, "c": 4.0})       # from the medians
+        self.assertEqual(agg["perf_peak_rss_mb"]["values"], {"go": 5.0})                    # missing left out
+        self.assertEqual(build.position(agg["qa_score"], "go"), 2)
+        build.build(self.pub, self.site)
+        self.assertIn("medians over 3 runs", (self.site / "tasks/demo/index.html").read_text())
+
+    def test_ties_are_joined_readably(self):
+        m = {"better": "lower", "unit": "$", "values": {"a": 1.0, "b": 1.0, "c": 1.0, "d": 2.0}}
+        self.assertEqual(build.best_of(m, {"a": "A", "b": "B", "c": "C"}), "A, B and C ($1.00)")
 
     def test_old_harness_caveat_names_only_old_runs(self):
         run = lambda i, h: {"id": i, "results": {"harness_sha256": h} if h else {}}  # noqa: E731
@@ -68,23 +95,6 @@ class SiteTest(unittest.TestCase):
         (self.pub / "r1").rename(self.tmp / "gone")
         build.build(self.pub, self.site)
         self.assertFalse((self.site / "runs").exists())
-
-    def test_rank_compares_within_each_run(self):
-        # java only took part in the hard run, where it was the best: it must not lose to
-        # technologies whose average is lifted by an easy run.
-        write_run(self.pub, "easy", {"go": 10.0, "python": 9.0})
-        write_run(self.pub, "hard", {"go": 5.0, "python": 6.0, "java": 7.0})
-        rows = build.rank(build.load_published(self.pub), "qa_score")["rows"]
-        self.assertEqual([(r["tech"], r["rank"], r["rel"], r["runs"]) for r in rows],
-                         [("java", 1, 0, 1), ("go", 2, 1.0, 2), ("python", 2, 1.0, 2)])
-
-    def test_rank_ratio_and_missing(self):
-        write_run(self.pub, "a", {"go": 9.0, "c": 9.0}, cost={"go": 100, "c": 400})
-        write_run(self.pub, "b", {"go": 9.0, "c": 9.0}, cost={"go": 100, "c": 100}, rss={"go": 5.0, "c": None})
-        runs = build.load_published(self.pub)
-        self.assertEqual([(r["tech"], r["rel"]) for r in build.rank(runs, "cost_usd")["rows"]], [("go", 1.0), ("c", 2.0)])
-        self.assertEqual([r["tech"] for r in build.rank(runs, "perf_peak_rss_mb")["rows"]], ["go"])
-        self.assertIsNone(build.rank(runs, "nope"))
 
     def test_unfinished_runs_are_refused(self):
         d = write_run(self.pub, "r1", {"go": None})

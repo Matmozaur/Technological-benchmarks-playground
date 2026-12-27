@@ -248,6 +248,21 @@ def render_md(run: dict, results: dict, cards: dict, chart_files: dict[str, str]
 
 
 # ------------------------------------------------------------------ html
+# The bar lists (bar_list, bar_card); the page defines --bar, --track, --mute, --surface, --rule.
+BAR_CSS = """
+.bars{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:16px}
+.bars .card{background:var(--surface);border:1px solid var(--rule);border-radius:6px;padding:18px;margin:0}
+.bars .card h3{margin:0 0 2px}.bars .card p{margin:0 0 8px;font-size:13px}
+ol.bar{list-style:none;margin:0;padding:0}
+ol.bar li{display:grid;grid-template-columns:22px 96px minmax(40px,1fr) 92px 92px;gap:10px;align-items:center;min-height:30px;max-width:none;font-size:14px;font-variant-numeric:tabular-nums}
+ol.bar .pos{color:var(--mute);text-align:right}ol.bar .who{font-weight:600}ol.bar .num{text-align:right;white-space:nowrap}
+ol.bar .note{color:var(--mute);font-size:12px}
+.track{height:12px;background:var(--track);border-radius:0 4px 4px 0}
+.fill{display:block;height:100%;min-width:2px;background:var(--bar);border-radius:0 4px 4px 0}
+@media (max-width:640px){ol.bar li{grid-template-columns:18px 90px minmax(30px,1fr) 64px;gap:2px 8px}ol.bar .note{grid-column:2/-1}}
+@media (forced-colors:active){.fill{background:CanvasText}}
+"""
+
 HTML_CSS = """
 :root{color-scheme:light dark;--bg:#f9f9f9;--surface:#ffffff;--ink:#191919;--mute:#666666;--rule:#e7e7e7;--strong:#c2c2c2}
 @media (prefers-color-scheme:dark){:root{--bg:#0b0b0b;--surface:#191919;--ink:#efefef;--mute:#9c9c9c;--rule:#303030;--strong:#474747}}
@@ -267,17 +282,7 @@ th{border-bottom:2px solid var(--strong)}tr.group td{font-weight:700;padding-top
 code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace}
 nav{display:flex;flex-wrap:wrap;gap:4px 16px;font-weight:600;margin:12px 0 0}nav a{color:inherit}
 :root{--bar:#2a78d6;--track:#ececec}@media (prefers-color-scheme:dark){:root{--bar:#3987e5;--track:#2e2e2e}}
-.bars{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:8px 16px}
-.bars .card h3{margin:0 0 2px}.bars .card p{margin:0 0 8px;font-size:13px}
-ol.bar{list-style:none;margin:0;padding:0}
-ol.bar li{display:grid;grid-template-columns:22px 96px minmax(40px,1fr) 92px 92px;gap:10px;align-items:center;min-height:30px;max-width:none;font-size:14px;font-variant-numeric:tabular-nums}
-ol.bar .pos{color:var(--mute);text-align:right}ol.bar .who{font-weight:600}ol.bar .num{text-align:right;white-space:nowrap}
-ol.bar .note{color:var(--mute);font-size:12px}
-.track{height:12px;background:var(--track);border-radius:0 4px 4px 0}
-.fill{display:block;height:100%;min-width:2px;background:var(--bar);border-radius:0 4px 4px 0}
-@media (max-width:640px){ol.bar li{grid-template-columns:18px 90px minmax(30px,1fr) 64px;gap:2px 8px}ol.bar .note{grid-column:2/-1}}
-@media (forced-colors:active){.fill{background:CanvasText}}
-"""
+"""+BAR_CSS
 
 
 def _task_html(run: dict, task: dict | None) -> str:
@@ -311,7 +316,7 @@ def bar_list(m: dict, techs: list[str], labels: dict) -> str:
 
     def who(t: str) -> str:                     # short name, full label (with version) on hover
         full = labels.get(t, t)
-        return f'<span class="who" title="{e(full)}">{e(re.sub(r"\s+\d[\d.]*$", "", full.split(" (")[0]))}</span>'
+        return f'<span class="who" title="{e(full)}">{e(re.sub(r"\s*[(\d].*$", "", full) or full)}</span>'
 
     for i, t in enumerate(ranked(m, techs)):
         v = vals.get(t)
@@ -331,12 +336,12 @@ def bar_list(m: dict, techs: list[str], labels: dict) -> str:
             note = "best" if not _num(r) or r == 1 else f"×{r:.{2 if r < 10 else 1 if r < 100 else 0}f}"
         items.append(f'<li><span class="pos">{pos}</span>{who(t)}'
                      f'<span class="track"><span class="fill" style="width:{max(0.0, min(100.0, width)):.1f}%">'
-                     f'</span></span><span class="num">{e(f"{v:.2f}" if scored else charts.fmt(v, unit))}</span>'
+                     f'</span></span><span class="num">{e(f"{v:.2f}" if unit == "/10" else charts.fmt(v, unit))}</span>'
                      f'<span class="note">{e(note)}</span></li>')
     return f'<ol class="bar">{"".join(items)}</ol>'
 
 
-def _bar_card(m: dict, techs: list[str], labels: dict) -> str:
+def bar_card(m: dict, techs: list[str], labels: dict) -> str:
     e = escape
     how = {"higher": "Higher is better", "lower": "Lower is better"}.get(m.get("better"), "No better direction")
     if m.get("better") and not (m.get("unit") == "/10" or m.get("scale_max")):
@@ -415,7 +420,7 @@ def render_html(run: dict, results: dict, cards: dict, svgs: dict[str, str],
     if pms:
         body.append('<h2 id="performance">Performance</h2><p class="mute">Measured by the shared stress workload, '
                     "each metric on its own, technologies best first; not part of the QA score.</p>")
-        body.append('<div class="bars">' + "".join(_bar_card(m, techs, labels) for m, _ in pms) + "</div>")
+        body.append('<div class="bars">' + "".join(bar_card(m, techs, labels) for m, _ in pms) + "</div>")
     body.append('<h2 id="metrics">All other metrics, best first</h2><div class="card">'
                 + rank_table(ranking_rows(results, techs)))
     body.append("<p class=\"mute\">Each row runs from the best technology to the worst. "
