@@ -36,6 +36,9 @@ thead th{vertical-align:bottom;font-size:13px;color:var(--mute)}
 .highlights{padding-left:20px;margin:0 0 12px}.highlights li{margin-bottom:4px}
 .runs{padding-left:20px}.runs li{margin-bottom:6px}
 .bars{margin-top:12px}
+.button{display:inline-block;padding:8px 16px;border:2px solid var(--bar);border-radius:6px;font-weight:700;text-decoration:none;color:var(--bar);background:var(--surface)}
+.button:hover{background:var(--bar);color:var(--surface)}
+nav.tasks{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin:20px 0 0;font-weight:600}
 pre{background:var(--surface);border:1px solid var(--rule);border-radius:6px;padding:10px 14px;overflow-x:auto;font-size:14px;max-width:75ch;margin:0 0 14px}
 .steps{padding-left:22px}.steps li{margin-bottom:8px}
 #method~h3{margin-top:26px}

@@ -5,8 +5,9 @@
 A static site (stdlib Python, no JavaScript, no model calls) with three kinds of page,
 covering agentic_dev only:
 
-* **Main page**: a short summary (median QA score of every technology on every task,
-  with its position within the task) and one card per task with a few highlights.
+* **Main page**: buttons to every task dashboard, the median QA score of every
+  technology on every task with its position within the task (rows ordered by the mean
+  of those scores, which is not shown), and one card per task with a few highlights.
 * **Task dashboard** (`tasks/<spec>/`): all published runs of that task combined by
   median, every measure ranked on its own as bars, best first, and links to the runs.
 * **Run page** (`runs/<run_id>/`): the run's own report.
