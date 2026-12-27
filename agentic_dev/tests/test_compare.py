@@ -87,15 +87,13 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(compare.issues_score(RUBRIC, card("go", issues=[{"severity": "critical"}] * 5)), 0.0)
         self.assertIsNone(compare.qa_score(RUBRIC, None))
         m = by_id(compare.compute(RUBRIC, data()))
-        # perf: python 2x worse than go on both metrics -> 10 * (1 - log 2 / log 10) = 6.99; rust unmeasured
-        self.assertEqual(m["perf_score"]["values"], {"python": 6.99, "go": 10.0, "rust": None})
+        self.assertNotIn("perf_score", m)                              # no performance composite
         self.assertEqual(m["issues_score"]["values"], {"python": 9.5, "go": 10.0, "rust": 10.0})
         self.assertEqual(m["qa_score"]["values"], {"python": 6.53, "go": 8.3, "rust": 2.35})
         self.assertEqual((m["qa_score"]["group"], m["qa_score"]["better"], m["qa_score"]["best"]),
                          ("QA evaluation", "higher", ["go"]))
         self.assertIn("correctness 40%", m["qa_score"]["description"])
         self.assertIn("performance is not included", m["qa_score"]["description"])
-        self.assertEqual(m["perf_score"]["group"], "Performance")
 
     def test_lag_penalty_only_beyond_threshold_on_serving_metrics(self) -> None:
         ms = [compare.metric("perf_mixed_rps", "rps", "Performance", {"a": 1000.0, "b": 200.0, "c": 10.0, "d": 1.0},
@@ -108,16 +106,6 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(lag["c"], 1.0)          # 100x worse: log10(100 / 10) = 1
         self.assertEqual(lag["d"], 1.0)          # capped at max
         self.assertIsNone(lag["e"])
-
-    def test_perf_score_log_scale_and_weights(self) -> None:
-        ms = [compare.metric("perf_mixed_rps", "rps", "Performance", {"a": 1000.0, "b": 100.0, "c": 10.0},
-                             better="higher", ratio=True),
-              compare.metric("perf_startup_s", "s", "Performance", {"a": 1.0, "b": 1.0, "c": None},
-                             better="lower", ratio=True)]
-        s = compare.perf_scores(RUBRIC, ms, ["a", "b", "c"])
-        self.assertEqual(s["a"], 10.0)
-        self.assertEqual(s["b"], round((2 * 0.0 + 10.0) / 3, 2))      # 10x worse throughput = 0, weight 2
-        self.assertEqual(s["c"], 0.0)                                  # 100x worse, clamped; startup missing
 
     def test_no_overall_score_or_ranking(self) -> None:
         r = compare.compute(RUBRIC, data())
@@ -235,7 +223,8 @@ class ChartsTest(unittest.TestCase):
             self.assertIn("## Performance\n", md)
             self.assertNotIn("wall_s", md.split("## All other metrics")[1])     # perf only in its own section
             self.assertIn("critical −2.5, major −0.5, minor −0.1", md)
-            self.assertIn("| wall_s | 1 |", md)
+            self.assertIn("| wall_s | ↓ lower |", md.split("## Performance")[1])     # ranked in its own section
+            self.assertNotIn("Performance score", md)
             q = md.split("## QA score\n")[1]
             self.assertLess(q.index("| Go |"), q.index("| Python 3.12 |"))             # best QA score first
             self.assertIn("![QA score against builder time](charts/time_vs_qa.svg)", md)

@@ -11,7 +11,7 @@ with a report. Never edit `agentic_dev/runs/` (a hook blocks it); to regenerate 
 report run `cd agentic_dev && python3 -m agentic_bench finalize <id>`.
 
 Each metric is compared on its own. The only composite is the **QA score**
-(`qa_score`): the weighted mean of the evaluator's correctness, robustness (minus a lag penalty for a build that serves unacceptably slowly) and design scores and the issues score; performance is reported in its own section, summarized by a 0–10 performance score that is not part of the QA score; weights in
+(`qa_score`): the weighted mean of the evaluator's correctness, robustness (minus a lag penalty for a build that serves unacceptably slowly) and design scores and the issues score; performance is reported in its own section, metric by metric, with no composite; weights in
 `agentic_dev/rubric/rubric.toml`. There is no overall ranking: never add metrics
 up into a winner; describe trade-offs instead.
 

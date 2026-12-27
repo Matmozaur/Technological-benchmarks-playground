@@ -5,7 +5,7 @@ have the best value, and, for costs and performance, how many times worse than t
 best each one is. The one composite is the QA score (`qa_score`): the weighted mean
 of the evaluator's correctness, robustness (minus a penalty for a build that lags
 unacceptably) and design scores and the issues score, weights from rubric.toml [score].
-Performance is reported on its own (metrics plus a performance score). No overall ranking.
+Performance is reported on its own, metric by metric. No overall ranking.
 """
 from __future__ import annotations
 
@@ -84,28 +84,6 @@ def issues_score(rubric: dict, card: dict | None) -> float | None:
     pen = issue_penalties(rubric)
     lost = sum(pen.get(i.get("severity"), 0.0) for i in card.get("issues") or [] if isinstance(i, dict))
     return round(max(0.0, 10.0 - lost), 2)
-
-
-def perf_scores(rubric: dict, perf_metrics: list[dict], techs: list[str]) -> dict[str, float | None]:
-    """Measured performance score per technology, 0-10 (rubric.toml [performance]): per metric
-    10 * (1 - log(r) / log(zero_at)) for r = times worse than the run's best, clamped, then the
-    weighted mean over the metrics the technology has a value for."""
-    cfg = rubric.get("performance") or {}
-    zero = max(1.0001, float(cfg.get("zero_at", 10.0)))
-    mw = {k: float(v) for k, v in (cfg.get("weights") or {}).items()}
-    out: dict[str, float | None] = {}
-    for t in techs:
-        total = wsum = 0.0
-        for m in perf_metrics:
-            r = (m.get("ratio") or {}).get(t)
-            if m.get("better") not in ("higher", "lower") or not _num(r):
-                continue
-            w = mw.get(m["id"].removeprefix("perf_"), 1.0)
-            s = 10.0 * (1.0 - math.log(max(1.0, r)) / math.log(zero))
-            total += w * min(10.0, max(0.0, s))
-            wsum += w
-        out[t] = round(total / wsum, 2) if wsum else None
-    return out
 
 
 def lag_penalties(rubric: dict, perf_metrics: list[dict], techs: list[str]) -> dict[str, float | None]:
@@ -304,13 +282,7 @@ def compute(rubric: dict, data: dict[str, dict]) -> dict:
         perf_ms.append(metric(f"perf_{name}", name, GROUPS[4], vals, unit=meta.get("unit", ""),
                               better=meta.get("better") if meta.get("better") in ("higher", "lower") else None,
                               ratio=True, description=meta.get("description", "")))
-    measured = perf_scores(rubric, perf_ms, techs)
     lag = lag_penalties(rubric, perf_ms, techs)
-    metrics.append(metric("perf_score", "Performance score", GROUPS[4], measured, unit="/10", better="higher",
-                          scale_max=10,
-                          description="summary of the stress workload below: per metric 10 at the run's best, 0 at "
-                                      f"{float((rubric.get('performance') or {}).get('zero_at', 10)):g} times worse "
-                                      "(log scale), weighted mean over the metrics; not part of the QA score"))
     metrics += perf_ms
 
     # ---- QA evaluation (after performance: robustness takes the lag penalty)

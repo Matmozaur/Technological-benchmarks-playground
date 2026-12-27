@@ -455,7 +455,7 @@ def tool_agentic_rubric(args):
         raise ToolError(f"cannot read {rel(path)}")
     cats = rubric.get("category") or []
     lines = [f"QA rubric v{rubric.get('version', '?')} ({rel(path)}): the four criteria the QA evaluator scores "
-             "0-10 (anchors in agentic_dev/rubric/RUBRIC.md; QA score weights, issue penalties, lag penalty and performance score in rubric.toml). The report shows each next to "
+             "0-10 (anchors in agentic_dev/rubric/RUBRIC.md; QA score weights, issue penalties, and lag penalty in rubric.toml). The report shows each next to "
              "the measured metrics, plus the QA score: the weighted mean of correctness, robustness (minus a lag "
              "penalty), design and the issues score; performance is reported separately. No overall ranking.", "",
              md_table(["criterion", "name", "weight", "summary"],

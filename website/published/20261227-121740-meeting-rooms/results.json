@@ -28,7 +28,7 @@
   "harness_sha256": [
     "f6f7329e7997ea4781ea687ea273bc7f973cb7d0f537d80e493bc911b84c3d3b"
   ],
-  "computed_at": "2026-12-27T20:01:13+00:00",
+  "computed_at": "2026-12-27T20:16:11+00:00",
   "schema_version": "3.0",
   "technologies": [
     "python",
@@ -901,29 +901,6 @@
         "javascript": 1.0,
         "c": 6.43
       }
-    },
-    {
-      "id": "perf_score",
-      "name": "Performance score",
-      "group": "Performance",
-      "unit": "/10",
-      "better": "higher",
-      "description": "summary of the stress workload below: per metric 10 at the run's best, 0 at 10 times worse (log scale), weighted mean over the metrics; not part of the QA score",
-      "values": {
-        "python": 5.88,
-        "go": 8.94,
-        "rust": 9.47,
-        "csharp": 8.22,
-        "java": 7.68,
-        "php": 3.69,
-        "javascript": 6.01,
-        "c": 9.06
-      },
-      "best": [
-        "rust"
-      ],
-      "ratio": {},
-      "scale_max": 10
     },
     {
       "id": "perf_directory_calls",

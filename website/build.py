@@ -42,8 +42,7 @@ TITLES = {"qa_score": "QA score", "acceptance_pass_rate": "Acceptance tests pass
           "perf_mixed_rps": "Mixed throughput", "perf_write_rps": "Write throughput",
           "perf_mixed_p99_ms": "Mixed load p99 latency", "perf_directory_calls": "Upstream calls"}
 UNIT_SUFFIX = re.compile(r"_(ms|s|mb|rps)$")    # for metrics without a title above
-BLURBS = {"perf_score": "Summary of the stress workload: per metric 10 at the run's best, 0 at 10 times worse (log scale), weighted mean. Not part of the QA score.",
-          "qa_score": "Weighted mean of the evaluator's correctness, robustness and design and the issues found; performance is shown separately.",
+BLURBS = {"qa_score": "Weighted mean of the evaluator's correctness, robustness and design and the issues found; performance is shown separately.",
           "acceptance_pass_rate": "Share of the task's shared black-box tests that the build passes.",
           "cost_usd": "API list price of every token the builder agent used.",
           "minutes": "How long the builder agent worked. Builders run in parallel on one machine."}
@@ -237,8 +236,7 @@ def index_html(runs: list[dict]) -> str:
     names: dict[str, str] = {}
     for r in reversed(runs):    # the newest run's label wins
         names.update({t: short_name(r["labels"].get(t, t)) for t in r["techs"]})
-    perf = sorted({i for r in runs for i, m in r["metrics"].items() if m["group"] == "Performance"},
-                  key=lambda i: (i != "perf_score", i))                 # the summary score first
+    perf = sorted({i for r in runs for i, m in r["metrics"].items() if m["group"] == "Performance"})
     head = [x for x in (rank(runs, i) for i in HEADLINE) if x]
     speed = [x for x in (rank(runs, i) for i in perf) if x]
     if runs:

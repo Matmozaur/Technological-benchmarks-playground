@@ -31,8 +31,8 @@ summary = "Architecture, API design (where the spec leaves the interface open), 
 #   robustness  0.25  evaluator, minus the lag penalty ([lag] below)
 #   design      0.20  evaluator; how easily the build can be changed later
 #   issues      0.15  10 minus a penalty per issue the evaluator found ([issues] below)
-# Performance is NOT part of the QA score: the report has its own section for it
-# (the measured metrics and the performance score below).
+# Performance is NOT part of the QA score: the report ranks every measured metric on
+# its own in a separate section, with no performance composite.
 [score]
 weights = { correctness = 0.40, robustness = 0.25, design = 0.20, issues = 0.15 }
 
@@ -52,12 +52,6 @@ per_decade = 1.0
 max = 1.0
 metrics = ["mixed_rps", "read_p99_ms", "write_p99_ms", "wall_time_summary_s", "wall_time_top_s"]
 
-# Performance score (report only, not in the QA score), 0-10: for every metric of the
-# spec's perf suite that says which way is better, a build r times worse than the
-# run's best scores 10 * (1 - log(r) / log(zero_at)), clamped to 0..10; then the
-# weighted mean over the metrics (weight 1 unless listed). `exclude` lists perf
-# metrics that are neither shown nor scored.
+# Perf metrics of a spec's stress workload that the report does not show.
 [performance]
-zero_at = 10.0
-weights = { mixed_rps = 2.0 }
 exclude = ["read_p50_ms", "write_p50_ms"]

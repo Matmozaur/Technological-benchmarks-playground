@@ -20,7 +20,7 @@ result is a **report of every metric side by side**:
 
 Each metric is compared on its own: the best value is marked, and costs and
 performance also get the ratio to the best. The **only composite is the QA score**
-(`qa_score`, §9.1), the weighted mean of the evaluator's correctness, robustness (minus a lag penalty for a build that serves unacceptably slowly) and design scores and the issues score; performance is reported in its own section, summarized by a 0–10 performance score that is not part of the QA score, with the weights in `rubric/rubric.toml`. **No overall ranking.**
+(`qa_score`, §9.1), the weighted mean of the evaluator's correctness, robustness (minus a lag penalty for a build that serves unacceptably slowly) and design scores and the issues score; performance is reported in its own section, metric by metric, with no composite, with the weights in `rubric/rubric.toml`. **No overall ranking.**
 
 Measurements belong to the deterministic helper (`python3 -m agentic_bench`); LLMs
 only judge what needs judgement, and they cite evidence.
@@ -326,11 +326,8 @@ and the valid scorecards into a flat list of metrics (§1 lists them). Each metr
   throughput, p99 latencies), take the build's worst `ratio` r; the penalty is
   `per_decade`·log10(r / `threshold`) when r > `threshold`, else 0, at most `max`.
   `compare.lag_penalties`; `qa_robustness_adj` is the robustness the QA score uses.
-* `perf_score` (group Performance, 0-10, not in the QA score): for each directional
-  metric of the spec's perf suite, r = its `ratio` maps to 10·(1 − ln r / ln `zero_at`),
-  clamped to 0..10; weighted mean over the metrics (`[performance] weights`, default 1).
-  Perf metrics named in `[performance] exclude` are neither shown nor scored.
-  Relative to the run's line-up. `compare.perf_scores`.
+* Performance metrics have no composite: each is ranked on its own. Perf metrics named in
+  `rubric.toml` `[performance] exclude` are not shown.
 * `issues_score` (0-10) = max(0, 10 − Σ penalty per issue), penalties by severity in
   `[issues] penalty`. `compare.issues_score`.
 * `program_size_mb` (group Performance): `summary.json` `program_size.mb` (see §7).
