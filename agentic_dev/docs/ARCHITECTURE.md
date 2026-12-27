@@ -360,7 +360,10 @@ and the valid scorecards into a flat list of metrics (§1 lists them). Each metr
   one row per metric with the technologies ranked; `×N` = times worse than the best) and
   "What the metrics mean". No QA findings section (they stay in each `qa/<tech>/`).
 * `report.html` is self-contained (inline charts, each metric's description under its name);
-  `report.md` links the charts from `charts/`.
+  `report.md` links the charts from `charts/`. In the HTML, the QA score and every
+  performance metric are also drawn as horizontal bars, best first (`report.bar_list`): a
+  0-10 score against its scale with "N pt behind", any other metric as best / value with
+  `×N`; equal values share a position. `report.md` keeps them as tables.
 * `charts/*.svg`: stdlib SVG, light and dark mode, hover tooltips. Only `cost_vs_qa` and
   `time_vs_qa`: QA score against `cost_usd` and builder minutes. One color per technology,
   labels in that color placed without overlaps (leader line when moved), axes zoomed to

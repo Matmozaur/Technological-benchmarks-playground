@@ -155,7 +155,8 @@ gets a 0 % acceptance pass rate.
 
 `finalize` writes `report.html` (open it in a browser), `report.md` and
 `charts/*.svg`. It opens with the task (the spec's title and overview; the HTML
-also lists every requirement in a collapsible section). Every metric is shown
+also lists every requirement in a collapsible section). In the HTML, the QA score and
+each performance metric are bar lists sorted best first, as on the website. Every metric is shown
 side by side for all technologies. The one composite is the **QA score**, the
 weighted mean of four components (weights in `rubric/rubric.toml`, kept out of the
 evaluator's `RUBRIC.md`; a missing one is left out and the others renormalized):

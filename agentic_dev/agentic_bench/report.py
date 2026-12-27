@@ -6,6 +6,7 @@ composite is the weighted QA score; the report states its weights and formulas
 (rubric.toml). There is no overall ranking."""
 from __future__ import annotations
 
+import re
 from html import escape
 
 from . import charts, util
@@ -265,6 +266,17 @@ th{border-bottom:2px solid var(--strong)}tr.group td{font-weight:700;padding-top
 .desc{display:block;font-size:12px;color:var(--mute);max-width:60ch;white-space:normal}.tech{display:block}.val{display:block;color:var(--mute);font-size:12px}
 code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace}
 nav{display:flex;flex-wrap:wrap;gap:4px 16px;font-weight:600;margin:12px 0 0}nav a{color:inherit}
+:root{--bar:#2a78d6;--track:#ececec}@media (prefers-color-scheme:dark){:root{--bar:#3987e5;--track:#2e2e2e}}
+.bars{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:8px 16px}
+.bars .card h3{margin:0 0 2px}.bars .card p{margin:0 0 8px;font-size:13px}
+ol.bar{list-style:none;margin:0;padding:0}
+ol.bar li{display:grid;grid-template-columns:22px 96px minmax(40px,1fr) 92px 92px;gap:10px;align-items:center;min-height:30px;max-width:none;font-size:14px;font-variant-numeric:tabular-nums}
+ol.bar .pos{color:var(--mute);text-align:right}ol.bar .who{font-weight:600}ol.bar .num{text-align:right;white-space:nowrap}
+ol.bar .note{color:var(--mute);font-size:12px}
+.track{height:12px;background:var(--track);border-radius:0 4px 4px 0}
+.fill{display:block;height:100%;min-width:2px;background:var(--bar);border-radius:0 4px 4px 0}
+@media (max-width:640px){ol.bar li{grid-template-columns:18px 90px minmax(30px,1fr) 64px;gap:2px 8px}ol.bar .note{grid-column:2/-1}}
+@media (forced-colors:active){.fill{background:CanvasText}}
 """
 
 
@@ -284,6 +296,55 @@ def _task_html(run: dict, task: dict | None) -> str:
             f"<li><b>{e(str(r.get('id')))}</b> ({e(str(r.get('priority')))}) {e(str(r.get('text')))}</li>"
             for r in reqs) + "</ul></details>")
     return "".join(out) + "</div>"
+
+
+def bar_list(m: dict, techs: list[str], labels: dict) -> str:
+    """One metric as horizontal bars, best first (like the website). The best build has the
+    longest bar: a score is drawn against its scale (value / scale_max), any other metric by
+    how close it is to the run's best (1 / times worse). Equal values share a position."""
+    e = escape
+    vals, unit, better = m.get("values") or {}, m.get("unit", ""), m.get("better")
+    scored = unit == "/10" or m.get("scale_max")
+    nums = [v for v in vals.values() if _num(v)]
+    best = (max(nums) if better != "lower" else min(nums)) if nums else None
+    items, pos, prev = [], 0, object()
+
+    def who(t: str) -> str:                     # short name, full label (with version) on hover
+        full = labels.get(t, t)
+        return f'<span class="who" title="{e(full)}">{e(re.sub(r"\s+\d[\d.]*$", "", full.split(" (")[0]))}</span>'
+
+    for i, t in enumerate(ranked(m, techs)):
+        v = vals.get(t)
+        if not _num(v):
+            items.append(f'<li><span class="pos"></span>{who(t)}'
+                         '<span class="track"></span><span class="num">–</span><span class="note">not measured</span></li>')
+            continue
+        if v != prev:
+            pos, prev = i + 1, v
+        r = (m.get("ratio") or {}).get(t)
+        if scored:
+            width = 100 * v / (m.get("scale_max") or max(nums) or 1)
+            gap = round(abs(best - v), 2)
+            note = "best" if gap == 0 else f"{gap:g} pt behind"
+        else:
+            width = 100 / r if _num(r) and r > 0 else (100 * v / (max(nums) or 1))
+            note = "best" if not _num(r) or r == 1 else f"×{r:.{2 if r < 10 else 1 if r < 100 else 0}f}"
+        items.append(f'<li><span class="pos">{pos}</span>{who(t)}'
+                     f'<span class="track"><span class="fill" style="width:{max(0.0, min(100.0, width)):.1f}%">'
+                     f'</span></span><span class="num">{e(f"{v:.2f}" if scored else charts.fmt(v, unit))}</span>'
+                     f'<span class="note">{e(note)}</span></li>')
+    return f'<ol class="bar">{"".join(items)}</ol>'
+
+
+def _bar_card(m: dict, techs: list[str], labels: dict) -> str:
+    e = escape
+    how = {"higher": "Higher is better", "lower": "Lower is better"}.get(m.get("better"), "No better direction")
+    if m.get("better") and not (m.get("unit") == "/10" or m.get("scale_max")):
+        how += "; bar = how close to the best (best / value), ×N = N times worse"
+    desc = (m.get("description") or "").strip().rstrip(".")
+    text = (desc[:1].upper() + desc[1:] + ". " if desc else "") + how + "."
+    return (f'<div class="card"><h3>{e(m["name"])}</h3><p class="mute">{e(text)}</p>'
+            f'{bar_list(m, techs, labels)}</div>')
 
 
 def _html_table(head: list[str], rows: list[list[str]], first: str = "Technology") -> str:
@@ -313,6 +374,9 @@ def render_html(run: dict, results: dict, cards: dict, svgs: dict[str, str],
     head, rows, border = breakdown(results, rubric, techs)
     w = weights_tables(rubric)
     body.append('<h2 id="qa-score">QA score</h2>')
+    qa = next((m for m in results["metrics"] if m["id"] == "qa_score"), None)
+    if qa:
+        body.append('<div class="card">' + bar_list(qa, techs, labels) + "</div>")
     if rows:
         body.append('<div class="card">' + _html_table(head, [[labels.get(t, t)] + r for t, r in zip(border, rows)])
                     + "</div>")
@@ -351,7 +415,7 @@ def render_html(run: dict, results: dict, cards: dict, svgs: dict[str, str],
     if pms:
         body.append('<h2 id="performance">Performance</h2><p class="mute">Measured by the shared stress workload, '
                     "each metric on its own, technologies best first; not part of the QA score.</p>")
-        body.append('<div class="card">' + rank_table([(None, pms)]) + "</div>")
+        body.append('<div class="bars">' + "".join(_bar_card(m, techs, labels) for m, _ in pms) + "</div>")
     body.append('<h2 id="metrics">All other metrics, best first</h2><div class="card">'
                 + rank_table(ranking_rows(results, techs)))
     body.append("<p class=\"mute\">Each row runs from the best technology to the worst. "

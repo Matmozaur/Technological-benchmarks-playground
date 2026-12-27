@@ -107,6 +107,24 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(lag["d"], 1.0)          # capped at max
         self.assertIsNone(lag["e"])
 
+    def test_bar_list_best_first_with_ties_and_missing(self) -> None:
+        labels = {"a": "Alpha 1.2", "b": "Beta (x)", "c": "Gamma", "d": "Delta"}
+        lat = compare.metric("perf_p99_ms", "p99", "Performance", {"a": 20.0, "b": 10.0, "c": 10.0, "d": None},
+                             unit="ms", better="lower", ratio=True)
+        html = report.bar_list(lat, ["a", "b", "c", "d"], labels)
+        self.assertLess(html.index(">Beta<"), html.index(">Gamma<"))
+        self.assertLess(html.index(">Gamma<"), html.index(">Alpha<"))         # version dropped from the name
+        self.assertLess(html.index(">Alpha<"), html.index(">Delta<"))         # not measured goes last
+        self.assertEqual(html.count('<span class="pos">1</span>'), 2)         # tie shares position 1
+        self.assertIn('style="width:50.0%"', html)                             # 2x worse -> half the best bar
+        self.assertIn("×2.00", html)
+        self.assertIn("not measured", html)
+        qa = compare.metric("qa_score", "QA", "QA evaluation", {"a": 8.0, "b": 9.0}, unit="/10", better="higher",
+                            scale_max=10)
+        html = report.bar_list(qa, ["a", "b"], labels)
+        self.assertIn('style="width:90.0%"', html)
+        self.assertIn("1 pt behind", html)
+
     def test_no_overall_score_or_ranking(self) -> None:
         r = compare.compute(RUBRIC, data())
         self.assertFalse({"ranking", "overall", "weights"} & set(r))
