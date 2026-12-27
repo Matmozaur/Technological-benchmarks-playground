@@ -211,6 +211,15 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual((self._rate("r3", "python"), self._rate("r3", "go")), (100.0, 0.0))
         self.assertIn("implied requirements", (self.tmp / "runs" / "r3" / "report.html").read_text())
 
+        # measuring a graded build again keeps its grade
+        (qa / "scorecard.json").write_text(json.dumps(card("python", 8)))
+        self.cli("qa-record", "r3", "python")
+        self.assertTrue(self.cli("qa-harness", "r3", "--tech", "python", "--refresh-harness")["technologies"][0]["ok"])
+        run = json.loads((self.tmp / "runs" / "r3" / "run.json").read_text())
+        self.assertEqual((run["qa"]["status"]["python"], len(run["harness_refreshed"])), ("succeeded", 1))
+        warnings = " ".join(self.cli("finalize", "r3")["warnings"])
+        self.assertIn("python: tests and performance were measured again after grading", warnings)
+
     def _rate(self, run_id: str, tech: str):
         self.cli("finalize", run_id)
         results = json.loads((self.tmp / "runs" / run_id / "results.json").read_text())

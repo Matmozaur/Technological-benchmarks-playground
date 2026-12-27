@@ -60,6 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("qa-harness")
     p.add_argument("run_id")
     p.add_argument("--tech", nargs="+")
+    p.add_argument("--refresh-harness", action="store_true", help="as for qa-prepare; keeps existing grades")
     p = sub.add_parser("qa-record")
     p.add_argument("run_id")
     p.add_argument("tech")
@@ -87,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
             out = w.qa_prepare(cfg, args.run_id, args.model, args.tech, refresh=args.refresh_harness,
                                effort=args.effort)
         elif args.cmd == "qa-harness":
-            out = w.qa_harness(cfg, args.run_id, args.tech)
+            out = w.qa_harness(cfg, args.run_id, args.tech, refresh=args.refresh_harness)
         elif args.cmd == "qa-record":
             out = w.qa_record(cfg, args.run_id, args.tech, **usage())
         elif args.cmd == "remeasure":

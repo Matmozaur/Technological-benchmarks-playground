@@ -279,6 +279,9 @@ the adapter as `harness_results/adapter.py` for audit. Its `message` starts the 
 turn: grading as usual. Until then the pass rate is `null`, not 0. A build whose
 clean rebuild failed needs no adapter.
 
+Run on graded builds, `qa-harness [--refresh-harness]` measures again for free with the current
+harness. Grades and statuses stay, and `finalize` warns that they refer to the earlier measurement.
+
 ## 8. Scorecard — `qa/<tech>/scorecard.json`
 
 ```json
@@ -374,7 +377,7 @@ harness fingerprints and fewer than three runs.
 python3 -m agentic_bench init --spec <spec> --tech <tech>... [--model M] [--effort E] [--run-id ID] [--repeat N]
 python3 -m agentic_bench record-build <run_id> <tech> [--status S] [--tokens N --tool-uses N --duration-ms N] [--model-id ID]
 python3 -m agentic_bench qa-prepare <run_id> [--model M] [--effort E] [--tech <tech>...] [--refresh-harness]
-python3 -m agentic_bench qa-harness <run_id> [--tech <tech>...]      # open interface only (§7.1)
+python3 -m agentic_bench qa-harness <run_id> [--tech <tech>...] [--refresh-harness]   # open interface only (§7.1)
 python3 -m agentic_bench qa-record <run_id> <tech> [--status S] [--tokens N --tool-uses N --duration-ms N] [--model-id ID]
 python3 -m agentic_bench remeasure <run_id>
 python3 -m agentic_bench finalize <run_id>

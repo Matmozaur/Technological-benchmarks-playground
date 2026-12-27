@@ -8,7 +8,7 @@ help:
 	@echo "make add RUN=<run_id>   publish a finalized run (copies it into published/)"
 	@echo "make build              published/ -> _site/"
 	@echo "make serve              build and preview on http://localhost:$(PORT)"
-	@echo "make deploy             build and push the site to the gh-pages branch"
+	@echo "make deploy             publish the site from main (commit and push first)"
 	@echo "make test               unit tests"
 
 add:

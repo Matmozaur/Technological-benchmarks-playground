@@ -353,11 +353,16 @@ def qa_prepare(cfg: dict, run_id: str, model: str | None = None, only: list[str]
             "warnings": warnings, "technologies": out}
 
 
-def qa_harness(cfg: dict, run_id: str, only: list[str] | None = None) -> dict:
+def qa_harness(cfg: dict, run_id: str, only: list[str] | None = None, refresh: bool = False) -> dict:
     """For a spec with an open interface: the shared suites through each evaluator's adapter.py,
-    sequentially. Returns the message that starts each evaluator's second turn."""
+    sequentially. Returns the message that starts each evaluator's second turn. On a build that
+    is already graded it only measures again: the grade and its status stay. ``refresh`` as in
+    :func:`qa_prepare`."""
     layout = _layout(cfg, run_id)
     techs = _techs(layout, only)
+    if refresh:
+        refresh_harness(layout)
+    statuses = layout.load_run().get("qa", {}).get("status", {})
     src = layout.spec_dir / "harness"
     if not _harness.is_open(src):
         raise WorkflowError("this spec has a fixed interface: qa-prepare already ran the shared suites")
@@ -375,8 +380,9 @@ def qa_harness(cfg: dict, run_id: str, only: list[str] | None = None) -> dict:
                         "adapter, check it as your brief says and end with `ADAPTER READY`."})
             continue
         layout.set_status("qa", tech, "harness")
+        graded = layout.scorecard(tech).is_file() and statuses.get(tech) not in (None, "needs_adapter", "harness", "evaluating")
         summary = _harness.run_adapted(cfg, layout, tech, src)
-        layout.set_status("qa", tech, "evaluating")
+        layout.set_status("qa", tech, statuses[tech] if graded else "evaluating")
         acc = summary["acceptance"]
         out.append({"id": tech, "ok": True, "acceptance": f"{acc.get('passed', 0)}/{acc.get('total', 0)}",
                     "message": "The official results are in harness_results/:\n"
@@ -440,6 +446,11 @@ def finalize(cfg: dict, run_id: str) -> dict:
         if d["scorecard"] is not None and _scorecard.validate(d["scorecard"], t, rubric):
             d["scorecard"] = None
     results = _compare.compute(rubric, data)
+    again = [t for t, d in data.items() if d["scorecard"] is not None and str((d["harness"] or {}).get("finished_at") or "")
+             > str((util.read_json(layout.qa_out(t) / "qa.json") or {}).get("recorded_at") or "9")]
+    if again:
+        results["warnings"].append(f"{', '.join(again)}: tests and performance were measured again after grading; the QA "
+                                   "scores and comments refer to the earlier measurement")
     run = layout.load_run()
     b, q = run.get("build", {}), run.get("qa", {})
     results = {"run_id": run_id, "spec": run["spec"]["name"],

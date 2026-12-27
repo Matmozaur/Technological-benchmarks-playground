@@ -109,31 +109,29 @@ class SiteTest(unittest.TestCase):
                             "C17 (GCC 13, CMake)": "C", "Rust (stable)": "Rust", "zig": "zig"}.items():
             self.assertEqual(build.short_name(label), name)
 
-    def test_deploy_publishes_only_the_site(self):
+    def test_deploy_needs_everything_on_main(self):
         def git(cwd, *a):
             return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *a], cwd=cwd,
                                   check=True, capture_output=True, text=True).stdout.strip()
-        repo, remote = self.tmp / "repo", self.tmp / "remote.git"
-        repo.mkdir()
+        repo, remote, started = self.tmp / "repo", self.tmp / "remote.git", []
         git(self.tmp, "init", "-q", "--bare", str(remote))
-        git(repo, "init", "-q", "-b", "main")
-        git(repo, "config", "user.name", "t")
-        git(repo, "config", "user.email", "t@example.com")
+        git(self.tmp, "init", "-q", "-b", "main", str(repo))
         git(repo, "remote", "add", "origin", str(remote))
-        (repo / "private.txt").write_text("private")
+        (repo / "website").mkdir()
+        page = repo / "website" / "page"
+        page.write_text("1")
         git(repo, "add", ".")
-        git(repo, "commit", "-qm", "private work")
-        build.build(self.pub, self.site)
-        self.assertIn("pushed", build.deploy(repo=repo, site=self.site))
-        self.assertIn("nothing to deploy", build.deploy(repo=repo, site=self.site))
-        write_run(self.pub, "r1", {"go": 9.0})
-        build.build(self.pub, self.site)
-        self.assertIn("pushed", build.deploy(repo=repo, site=self.site))
-        self.assertEqual(git(remote, "for-each-ref", "--format=%(refname)"), "refs/heads/gh-pages")
-        self.assertEqual(git(remote, "rev-list", "--count", "gh-pages"), "2")
-        self.assertEqual(git(remote, "ls-tree", "-r", "--name-only", "gh-pages").split(),
-                         [".nojekyll", "index.html", "runs/r1/index.html"])
-        self.assertEqual(git(repo, "status", "--porcelain"), "")
+        git(repo, "commit", "-qm", "1")
+        git(repo, "push", "-q", "origin", "main")
+        (repo / "notes.txt").write_text("not part of the site")
+        self.assertIn("started", build.deploy(repo, started.append))
+        page.write_text("2")
+        with self.assertRaisesRegex(build.SiteError, "commit"):
+            build.deploy(repo, started.append)
+        git(repo, "commit", "-qam", "2")
+        with self.assertRaisesRegex(build.SiteError, "push"):
+            build.deploy(repo, started.append)
+        self.assertEqual(started, [repo])
 
 
 if __name__ == "__main__":

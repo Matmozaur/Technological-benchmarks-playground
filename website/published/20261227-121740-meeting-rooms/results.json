@@ -25,7 +25,10 @@
     "javascript": "claude-opus-5-5",
     "c": "claude-opus-5-5"
   },
-  "computed_at": "2026-12-27T13:39:05+00:00",
+  "harness_sha256": [
+    "0e566cc0e94ae655570d659ac503f6bb1ff99e93dc990d7a244325797b55eabd"
+  ],
+  "computed_at": "2026-12-27T14:56:18+00:00",
   "schema_version": "3.0",
   "technologies": [
     "python",
@@ -843,28 +846,28 @@
         "python": 7.0,
         "go": 7.0,
         "rust": 8.0,
-        "csharp": 7.0,
+        "csharp": 8.0,
         "java": 7.0,
-        "php": 7.0,
-        "javascript": 8.0,
-        "c": 8.0
+        "php": 8.0,
+        "javascript": 7.0,
+        "c": 7.0
       },
       "best": [
         "python",
         "go",
-        "csharp",
         "java",
-        "php"
+        "javascript",
+        "c"
       ],
       "ratio": {
         "python": 1.0,
         "go": 1.0,
         "rust": 1.14,
-        "csharp": 1.0,
+        "csharp": 1.14,
         "java": 1.0,
-        "php": 1.0,
-        "javascript": 1.14,
-        "c": 1.14
+        "php": 1.14,
+        "javascript": 1.0,
+        "c": 1.0
       }
     },
     {
@@ -873,29 +876,29 @@
       "group": "Performance",
       "unit": "req/s",
       "better": "higher",
-      "description": "throughput: requests answered per second when 12 reading and 4 booking clients send back to back for 15 s, 20,000 bookings stored (capped by the Python load client at a few thousand req/s)",
+      "description": "throughput: requests answered per second when 12 reading and 4 booking clients send back to back for 15 s, 20,000 bookings stored",
       "values": {
-        "python": 3859.189657,
-        "go": 3849.127016,
-        "rust": 3907.268003,
-        "csharp": 3738.475886,
-        "java": 3690.913936,
-        "php": 355.205425,
-        "javascript": 3580.907335,
-        "c": 3981.740637
+        "python": 5571.552356,
+        "go": 21046.660445,
+        "rust": 22962.674132,
+        "csharp": 20104.719371,
+        "java": 17945.077651,
+        "php": 354.658509,
+        "javascript": 4770.737557,
+        "c": 17501.89962
       },
       "best": [
-        "c"
+        "rust"
       ],
       "ratio": {
-        "python": 1.03,
-        "go": 1.03,
-        "rust": 1.02,
-        "csharp": 1.07,
-        "java": 1.08,
-        "php": 11.21,
-        "javascript": 1.11,
-        "c": 1.0
+        "python": 4.12,
+        "go": 1.09,
+        "rust": 1.0,
+        "csharp": 1.14,
+        "java": 1.28,
+        "php": 64.75,
+        "javascript": 4.81,
+        "c": 1.31
       }
     },
     {
@@ -906,27 +909,27 @@
       "better": "lower",
       "description": "read latency: 99th percentile of free-time and one-room-one-day lookups at a fixed 600 reads/s (plus 150 bookings/s) for 15 s, the same load for every build, timed from when each request was due",
       "values": {
-        "python": 12.351,
-        "go": 16.646,
-        "rust": 16.715,
-        "csharp": 17.027,
-        "java": 21.709,
-        "php": 62.195,
-        "javascript": 14.8,
-        "c": 11.157
+        "python": 12.924,
+        "go": 15.054,
+        "rust": 11.407,
+        "csharp": 11.092,
+        "java": 15.804,
+        "php": 62.598,
+        "javascript": 20.535,
+        "c": 16.34
       },
       "best": [
-        "c"
+        "csharp"
       ],
       "ratio": {
-        "python": 1.11,
-        "go": 1.49,
-        "rust": 1.5,
-        "csharp": 1.53,
-        "java": 1.95,
-        "php": 5.57,
-        "javascript": 1.33,
-        "c": 1.0
+        "python": 1.17,
+        "go": 1.36,
+        "rust": 1.03,
+        "csharp": 1.0,
+        "java": 1.42,
+        "php": 5.64,
+        "javascript": 1.85,
+        "c": 1.47
       }
     },
     {
@@ -937,26 +940,27 @@
       "better": "lower",
       "description": "start-up time: median time from launch until the server is ready (its documented readiness check, else its port accepts connections), empty DATA_DIR (3 starts)",
       "values": {
-        "python": 0.81,
-        "go": 0.106,
-        "rust": 0.106,
-        "csharp": 0.238,
-        "java": 0.606,
-        "php": 1.283,
-        "javascript": 0.207,
-        "c": 0.105
+        "python": 0.774,
+        "go": 0.066,
+        "rust": 0.026,
+        "csharp": 0.172,
+        "java": 0.54,
+        "php": 1.307,
+        "javascript": 0.131,
+        "c": 0.026
       },
       "best": [
+        "rust",
         "c"
       ],
       "ratio": {
-        "python": 7.71,
-        "go": 1.01,
-        "rust": 1.01,
-        "csharp": 2.27,
-        "java": 5.77,
-        "php": 12.22,
-        "javascript": 1.97,
+        "python": 29.77,
+        "go": 2.54,
+        "rust": 1.0,
+        "csharp": 6.62,
+        "java": 20.77,
+        "php": 50.27,
+        "javascript": 5.04,
         "c": 1.0
       }
     },
@@ -968,29 +972,31 @@
       "better": "lower",
       "description": "write latency: 99th percentile of (durable) bookings at a fixed 150 bookings/s (plus 600 reads/s) for 15 s, the same load for every build",
       "values": {
-        "python": 38.64,
-        "go": 40.344,
-        "rust": 41.026,
-        "csharp": 44.478,
-        "java": 41.685,
-        "php": 38.475,
-        "javascript": 36.605,
-        "c": 36.119
+        "python": 36.78,
+        "go": 40.334,
+        "rust": 30.027,
+        "csharp": 37.285,
+        "java": 40.556,
+        "php": 38.58,
+        "javascript": 41.271,
+        "c": 37.851
       },
       "best": [
-        "c"
+        "rust"
       ],
       "ratio": {
-        "python": 1.07,
-        "go": 1.12,
-        "rust": 1.14,
-        "csharp": 1.23,
-        "java": 1.15,
-        "php": 1.07,
-        "javascript": 1.01,
-        "c": 1.0
+        "python": 1.22,
+        "go": 1.34,
+        "rust": 1.0,
+        "csharp": 1.24,
+        "java": 1.35,
+        "php": 1.28,
+        "javascript": 1.37,
+        "c": 1.26
       }
     }
   ],
-  "warnings": []
+  "warnings": [
+    "python, go, rust, csharp, java, php, javascript, c: tests and performance were measured again after grading; the QA scores and comments refer to the earlier measurement"
+  ]
 }

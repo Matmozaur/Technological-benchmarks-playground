@@ -11,11 +11,12 @@ A static site (stdlib Python, no JavaScript, no model calls) with a main page
 cd website
 make add RUN=20261226-223747-meeting-rooms   # copy a finalized run into published/
 make serve                                   # preview on http://localhost:8000
-make deploy                                  # test, build, push to the gh-pages branch
+git add published && git commit && git push  # the site is built from main on GitHub
+make deploy                                  # test, then start the deployment
 ```
 
-To take a run off the site, delete its directory in `published/` and deploy again
-(it stays in the history of the `gh-pages` branch).
+To take a run off the site, delete its directory in `published/`, commit, push and deploy
+again (it stays in the history of `main`).
 
 `make add` needs a run finished by `/bench-qa`. If the run was finalized by an older
 version, it asks you to regenerate it with `python3 -m agentic_bench finalize <run_id>` (free).
@@ -43,5 +44,6 @@ out, and "1 of 2 runs" marks a technology that some runs did not measure.
 
 ## Deployment
 
-`make deploy` commits only `_site/` to `gh-pages`, a branch that shares no history with
-`main`, and never force-pushes. GitHub Pages serves that branch. `main` is not pushed.
+`make deploy` starts the workflow [website.yml](../.github/workflows/website.yml), which tests and
+builds the site from `main` and publishes it to GitHub Pages. It needs the GitHub CLI (`gh`) and refuses
+to start while changes are not committed and pushed. A push alone never publishes anything.

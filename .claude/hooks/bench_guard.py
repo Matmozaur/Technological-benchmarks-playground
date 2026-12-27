@@ -13,7 +13,7 @@ as /tmp, toolchain caches and system directories, are not restricted here):
     qa        its own agentic_dev/work/<run>/qa/<tech>/       (read + write)
 
 agentic_dev/runs/ (the measured outputs) and the website's copies of them
-(website/published/, website/_site/, the gh-pages branch) are off limits to every
+(website/published/, website/_site/, the public site) are off limits to every
 benchmark agent.
 
 Every role may also read its own toolkit skills (.claude/skills/bench-<role>-*) and
@@ -50,7 +50,7 @@ ROLES = ("builder", "qa")
 FILE_KEYS = ("file_path", "path", "notebook_path")
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 RUN_PATH = re.compile(r"agentic_dev/work/([A-Za-z0-9._-]+)(?:/([a-z]+)(?:/([A-Za-z0-9._+-]+))?)?")
-OUTPUTS = ("agentic_dev/runs", "website/published", "website/_site", "gh-pages",
+OUTPUTS = ("agentic_dev/runs", "website/published", "website/_site",
            "github.io/Technological-benchmarks-playground")
 PUBLIC_COPY = "matmozaur/technological-benchmarks-playground"     # on GitHub, compared in lower case
 # Transcripts of other agents; an agent's own long tool outputs are stored in tool-results/.

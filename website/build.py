@@ -3,7 +3,7 @@
 
     build.py add <run_id>   copy a finalized run from agentic_dev/runs/ into published/
     build.py build          published/ -> _site/
-    build.py deploy         build, then push _site/ as one commit on the gh-pages branch
+    build.py deploy         have GitHub build and publish the site from main
 
 Only runs in published/ appear on the site. Each run page is the run's own
 report.html, unchanged except for a link back to the main page.
@@ -13,12 +13,10 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 import re
 import shutil
 import subprocess
 import sys
-import tempfile
 from html import escape as e
 from pathlib import Path
 
@@ -30,6 +28,8 @@ from agentic_bench.charts import fmt  # noqa: E402
 
 PUBLISHED, SITE, RUNS = HERE / "published", HERE / "_site", REPO / "agentic_dev" / "runs"
 GITHUB = "https://github.com/Matmozaur/Technological-benchmarks-playground"
+WORKFLOW = "website.yml"
+SOURCES = ("website", "agentic_dev/agentic_bench", "agentic_dev/rubric", ".github/workflows")    # what the site is built from
 FILES = ("run.json", "results.json", "report.html")
 RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 PRIVATE_PATH = re.compile(r"/home/|/Users/|/mnt/[a-z]/|[A-Z]:\\Users")
@@ -329,29 +329,28 @@ def add(run_id: str, source: Path = RUNS, published: Path = PUBLISHED) -> Path:
     return dest
 
 
-def deploy(remote: str = "origin", branch: str = "gh-pages", repo: Path = REPO, site: Path = SITE) -> str:
-    """Commit the built site on top of the remote branch. The branch holds only the site: it
-    shares no history with main, so nothing else in the repository gets published."""
-    def git(*args: str, **env: str) -> str:
-        p = subprocess.run(["git", *args], cwd=repo, env={**os.environ, **env}, capture_output=True, text=True)
+def start_workflow(repo: Path) -> None:
+    p = subprocess.run(["gh", "workflow", "run", WORKFLOW, "--ref", "main"], cwd=repo, capture_output=True, text=True)
+    if p.returncode:
+        raise SiteError(f"could not start the workflow: {p.stderr.strip()}")
+
+
+def deploy(repo: Path = REPO, start=start_workflow) -> str:
+    """Start the GitHub workflow that builds the site from main and publishes it. Refuses if
+    main on GitHub lacks something the local site has, because it would not be published."""
+    def git(*args: str) -> str:
+        p = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True)
         if p.returncode:
             raise SiteError(f"git {args[0]} failed: {p.stderr.strip()}")
         return p.stdout.strip()
 
-    ref = f"refs/heads/{branch}"
-    parent = (git("ls-remote", remote, ref).split() or [""])[0]
-    if parent:
-        git("fetch", "--quiet", remote, ref)
-    with tempfile.TemporaryDirectory() as tmp:
-        index = str(Path(tmp) / "index")
-        git(f"--work-tree={site}", "-C", str(site), "--git-dir=" + git("rev-parse", "--absolute-git-dir"),
-            "add", "--all", "--force", ".", GIT_INDEX_FILE=index)
-        tree = git("write-tree", GIT_INDEX_FILE=index)
-    if parent and git("rev-parse", f"{parent}^{{tree}}") == tree:
-        return "nothing to deploy: the site is unchanged"
-    commit = git("commit-tree", tree, *(["-p", parent] if parent else []), "-m", "Deploy website")
-    git("push", "--quiet", remote, f"{commit}:{ref}")
-    return f"pushed {commit[:9]} to {remote}/{branch}"
+    if git("status", "--porcelain", "--", *SOURCES):
+        raise SiteError("commit and push your changes first: the site is built from main on GitHub")
+    git("fetch", "--quiet", "origin", "main")
+    if git("diff", "--name-only", "FETCH_HEAD", "HEAD", "--", *SOURCES):
+        raise SiteError("this checkout and main on GitHub differ; push or pull first")
+    start(repo)
+    return f"deployment started: {GITHUB}/actions/workflows/{WORKFLOW}"
 
 
 def main(argv: list[str] | None = None) -> int:
