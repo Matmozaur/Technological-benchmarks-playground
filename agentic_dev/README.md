@@ -17,8 +17,8 @@ session in this repository.
    answers its questions, and it cannot see the other builds. It may extend its
    own tooling while it works, with skills, packages and helper subagents.
 2. **QA.** `/bench-qa` rebuilds every delivery from a clean copy and runs the spec's
-   shared acceptance suite and stress workload on it. This part is deterministic
-   and uses no model. Then one `bench-qa-evaluator` per technology attacks the
+   shared acceptance suite and stress workload on it. This part uses no model
+   (one exception: [open-interface specs](#how-it-works)). Then one `bench-qa-evaluator` per technology attacks the
    program with invalid input, weird behaviour and stress, reviews the code, and
    writes a 0–10 scorecard with evidence.
 3. **Report.** `finalize` puts every measurement and every QA score side by side,
@@ -36,6 +36,49 @@ is measured rather than judged is done by a small stdlib helper,
 delivery checks, harness runs and the report. Contracts:
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## How it works
+
+**The question.** Give the same model the same task and change only the technology.
+What changes in the result, and in the effort it took? The benchmark rates the pair
+*technology + model*, not the language itself: a good result can come from the
+language, its tooling, or how well the model knows it. For choosing a stack for
+agents, that pair is what matters.
+
+**The experiment.** One run = one spec × N technologies × one build each.
+
+| | |
+| --- | --- |
+| Varied | the technology: its label, a short hint and its toolchain |
+| Held constant | spec, brief, builder model and effort, turn limit, toolkit, hidden tests, stress workload, QA model and rubric |
+| Measured by code | clean rebuild, hidden acceptance tests, stress workload, program size, builder usage |
+| Judged by a model | correctness beyond the tests, robustness, performance at other sizes, design |
+
+**Who does what.** Four parties, so that nobody grades their own work:
+
+| Party | Does | Never does |
+| --- | --- | --- |
+| Your Claude Code session | starts subagents, passes prompts verbatim, records usage | builds, fixes or grades |
+| `bench-builder` (one per technology) | turns `SPEC.md` into a working delivery, alone | sees the hidden tests, the rubric anchors or other builds |
+| `agentic_bench` helper (plain Python) | rebuilds, tests, measures, compares, writes the report | calls a model |
+| `bench-qa-evaluator` (one per technology) | attacks the program, reviews the code, scores it | changes the build or sees other technologies |
+
+**Why it is built this way.**
+
+| Choice | Reason |
+| --- | --- |
+| One shot, nobody answers | measures autonomy; human help would differ per build |
+| Hidden black-box tests, run through `scripts/run.sh` | the same tests fit every language, and builders cannot code to them |
+| Rebuild from a clean copy | "works on the builder's machine" does not count |
+| Build and QA are separate, ideally with different models | less self-preference bias |
+| Tests and measurements first, judgement second | the evaluator adds what tests miss and must cite evidence |
+| No overall ranking | the right trade-off between quality, cost and speed depends on you |
+
+**Open-interface specs** (`meeting-rooms`) let the builder design the API, so the
+shared tests cannot know it. Each evaluator first writes a small adapter that
+translates the tests' calls into that API; then the helper runs the same tests
+through it. Here a model does influence the measurement: a bad adapter can fail a
+good build. The adapter is stored with the results so you can check it.
+
 ## Setup
 
 You need Claude Code, Python 3.11+ and git. Docker is recommended.
@@ -52,6 +95,13 @@ make doctor         # environment check, no model
 `sudo`, and nothing reaches your machine outside the repo. Builders run many
 commands, so use a permissive mode, e.g. `make shell CLAUDE_ARGS="--permission-mode auto"`.
 On your own machine the workflow works too; builders then use your toolchains.
+
+> **The image is behind the technology profiles.** It has Python 3.12, Java 21 and
+> Node.js 22 and no PHP, while the profiles promise Python 3.14, Java 25, Node.js 26
+> (`javascript`) and PHP 8.5. Until the Dockerfile is updated, run
+> `python3 -m agentic_bench doctor` inside the image, compare the versions it prints with
+> the profile labels (it does not flag an older version itself), and use the image only
+> for technologies that match.
 
 ## Running
 
@@ -88,10 +138,11 @@ report header shows the alias, the exact IDs and the effort of both roles
 | `meeting-rooms` | The hard HTTP backend, written like a vague ticket: the builder designs the API (graded by QA) and has to work out implied requirements it is never shown; durable bookings that survive `kill -9`, a slow, rate-limited, flaky upstream directory, safe retries, no double booking |
 
 A spec is `SPEC.md` (what builders get) plus `harness/` (the shared tests, QA
-only). See [specs/README.md](specs/README.md).
+only). Specs are gitignored, so a fresh clone has none: write one with
+`/bench-new-spec`. See [specs/README.md](specs/README.md).
 
 Technologies with a profile ([technologies/](technologies/)): `python`,
-`typescript`, `javascript`, `go`, `rust`, `java`, `csharp`, `cpp`, `c`. A profile is a label,
+`typescript`, `javascript`, `go`, `rust`, `java`, `csharp`, `cpp`, `c`, `php`. A profile is a label,
 a one-line neutral hint and a `check` command. Any other name works generically
 (`zig`). Add a profile by copying one.
 
@@ -119,7 +170,7 @@ Markdown).
 | Correctness | delivery contract met, clean rebuild, own tests pass, shared acceptance pass rate |
 | Acceptance tests by tag | pass rate per test tag: functional, edge case, invalid input, robustness, … |
 | QA evaluation | the weighted QA score; the evaluator's 0–10 scores for correctness, robustness, performance and design; issues found by severity |
-| Builder agent | tokens, tool calls, time, lines of code, skills/agents it added |
+| Builder agent | tokens (final context size, [not cost](#known-problems)), tool calls, time, lines of code, skills/agents it added |
 | Performance | program size (MB on disk after the clean rebuild: sources, build outputs and installed dependencies, without build caches), then every metric of the spec's stress workload (wall time, memory, start-up, throughput, fixed-rate p99 latency, …) |
 
 HTTP latency is measured only at a **fixed request rate** that is the same for
@@ -166,17 +217,63 @@ regenerates the report for free.
 Both trees are gitignored. To show a finalized run on the public website, see
 [../website/README.md](../website/README.md).
 
-## Limitations
+## How far to trust the results
 
-* **One run is one sample.** Agents are stochastic: repeat runs before trusting
-  small differences.
-* **QA scores are judgements**, anchored and evidence-backed. A QA model different
-  from the builder model reduces self-preference bias.
-* **Ratios compare within a run**; compare absolute values across runs of the same spec.
-* **Usage** is what Claude Code reports per subagent (tokens, tool uses, duration).
-  There is no per-subagent USD figure; check `/cost` or your console.
-* **Parallel builders share one machine.** Durations include contention;
-  performance numbers come only from the sequential QA harness run.
+The design is sound for its question: one variable, hidden tests, clean rebuilds,
+separate grading. The results so far support **"can this model build this in
+technology X, and what goes wrong?"** They do **not** support "X is better than Y",
+except for very large gaps. Reviewed on 2026-12-27 against the 16 builds recorded by then:
+
+| Metric | Trust | Why |
+| --- | --- | --- |
+| Clean rebuild, acceptance tests | high, but little contrast | objective, but 13 of the 16 builds passed everything and the other three failed the same single test: the specs are too easy to separate technologies |
+| QA issues and evidence | good | concrete and reproducible; the most useful output |
+| QA scores | low for small gaps | one evaluator, one pass, no calibration between technologies. The first 8 cards span only 8.5-9.5 for performance and design; robustness spreads most (7-9.5) |
+| Memory, program size | good for large gaps | runtimes outside the delivery (Python, .NET, JVM) are not in the size |
+| Throughput | only for slow builds | capped by the load client, see below |
+| Builder time | rough | parallel builders share one machine and the API's speed varies |
+| Builder tokens | not a cost | see below |
+
+### Known problems
+
+Most important first. The first four affect numbers in existing reports.
+
+1. **One build per technology.** Agents are stochastic, so a gap may be luck. Nothing
+   repeats a build or shows the spread. Start the same `/bench-run` at least 3 times,
+   better 5, and compare the runs; built-in repeats with median and range are missing.
+2. **"Builder tokens" is not the cost.** The recorded number is the size of the
+   builder's context at its last request, for all 16 builds. It leaves out that every
+   request reads the context again, and that output is priced differently. In the first
+   `booking-service` run Python shows ×1.14 the tokens of Go; summed over all requests it
+   was ×1.67. Ignore the "cost" charts until input, cached and output tokens are
+   summed from the subagent transcripts.
+3. **The load client is the bottleneck.** It is one Python process that tops out at
+   about 4,000 requests/s. In the latest run, seven of eight technologies
+   landed between 3,581 and 3,982 req/s, so that order means nothing. Only PHP
+   (355) was really slower. A compiled load generator would fix it.
+4. **Lines of code can include dependencies.** `vendor/` is not skipped, so the PHP
+   build shows 248,602 lines. For the same reason its "clean" rebuild
+   started with the builder's `vendor/` already in place.
+5. **Start-up time has a 0.1 s step.** The harness checks for readiness every 0.1 s,
+   so 0.105 s and 0.107 s both mean "ready by the second check".
+6. **Evaluators stress-test in parallel** (`qa.max_parallel = 3`), so the timings behind
+   the QA performance score include contention. The shared stress workload runs one build at a
+   time, but anything else running on the machine still disturbs it.
+7. **The information barrier has gaps.** The guard does not cover MCP tools (including
+   `bench-results`, which shows the rubric and past scorecards) or relative paths in
+   Bash. A search of the builder transcripts found no sign that a builder used either.
+8. **Profiles are not fully symmetric.** `typescript` names Node.js 22 and `javascript`
+   Node.js 26; `cpp` may use `sudo apt-get` and `c` may not.
+
+### Always keep in mind
+
+* **Small, new projects only.** Nothing here tests changing a large existing codebase.
+* **Results age.** They hold for the exact model IDs in the report.
+* **Ratios compare within a run**; compare absolute values only across runs of the
+  same spec text, on the same machine.
+* **A refreshed harness** (`--refresh-harness`) was changed after the builds existed.
+  Every build gets the same new tests, and `run.json` records it.
+* **There is no per-subagent USD figure**; check `/cost` or your console.
 
 ## Development
 
