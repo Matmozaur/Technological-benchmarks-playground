@@ -1,7 +1,7 @@
 id = "javascript"
-label = "JavaScript (Node.js 22)"
+label = "JavaScript (Node.js 26)"
 hints = """
-Implement it in JavaScript (not TypeScript). Node.js 22 LTS and npm are on PATH.
+Implement it in JavaScript (not TypeScript). Node.js 26 LTS and npm are on PATH.
 Third-party packages from the npm registry are allowed.
 """
 check = "node --version && npm --version"

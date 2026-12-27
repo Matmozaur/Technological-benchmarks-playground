@@ -1,0 +1,11 @@
+id = "php"
+label = "PHP 8.5"
+hints = """
+Implement it in PHP 8.5. The PHP 8.5 CLI (php, static build with sockets, pcntl,
+posix, pdo_sqlite, sqlite3, curl, mbstring, openssl and opcache) and Composer
+(composer) are on PATH. No web server or PHP-FPM is installed. Third-party packages
+from Packagist are allowed.
+"""
+check = "php --version && composer --version"
+# Build caches and intermediates, left out of the program size (globs relative to the delivery).
+build_cache = ["**/.phpunit.cache", "**/.php-cs-fixer.cache"]

@@ -1,10 +1,10 @@
 id = "python"
-label = "Python 3.12"
+label = "Python 3.14"
 hints = """
-Implement it in Python. Python 3.12 is on PATH as python3 (also python); pip, venv
-and uv are available. The system interpreter is externally managed (PEP 668), so
-packages go into a virtual environment. Third-party packages from PyPI are allowed.
+Implement it in Python 3.14. Python 3.14 is on PATH as python3.14 (python3 is an
+older system interpreter: don't use it for the program); uv is available
+(`uv venv --python 3.14`). Packages go into a virtual environment. Third-party packages from PyPI are allowed.
 """
-check = "python3 --version && uv --version"
+check = "python3.14 --version && uv --version"
 # Build caches and intermediates, left out of the program size (globs relative to the delivery).
 build_cache = ["**/__pycache__", "**/.pytest_cache", "**/.mypy_cache", "**/.ruff_cache"]
