@@ -17,7 +17,7 @@ contract, update ARCHITECTURE.md, the code and the tests in the same change.
 | `prompts/` | `builder.md`, `qa.md` brief templates (`{{PLACEHOLDER}}`, see `prompts/README.md`) |
 | `rubric/` | `rubric.toml` (the four QA criteria), `RUBRIC.md` (QA anchors) |
 | `harness_lib/` | Shared black-box harness library, copied into every harness run |
-| `specs/`, `technologies/` | Inputs. `specs/*/harness/` is QA-only |
+| `specs/`, `technologies/` | Inputs. `specs/*/harness/` is QA-only. Specs are local-only (gitignored) unless the user opts one in |
 | `docker/` | The image for `make shell` |
 | `tests/` | unittest suite, simulated subagents |
 | `runs/` | Measured outputs, written only by the helper. A hook blocks hand edits |
@@ -35,8 +35,12 @@ contract, update ARCHITECTURE.md, the code and the tests in the same change.
    other builds. Evaluators see only their own technology. Keep the guard roles,
    the `work/` vs `runs/` split and the CLAUDE.md renaming in QA copies intact.
 4. **Measure, don't judge, where possible.** Harness runs, usage numbers and the
-   comparison belong to the helper. **No weights, no overall score, no ranking**:
-   every metric is reported and compared on its own. Usage is recorded exactly as the completion notices report it.
+   comparison belong to the helper. Every metric is reported and compared on its
+   own; the **only composite is the QA score** (weighted mean of the four QA
+   criteria, weights in `rubric/rubric.toml`, computed in `compare.qa_score`).
+   **No overall ranking.** Usage is recorded exactly as the completion notices report it,
+   and the exact model ID exactly as the subagent's `MODEL_ID:` line reports it (missing = `null`, never guessed).
+   Defaults: builder `sonnet`, QA `opus`, effort `medium` (`config.toml`).
 5. **Keep it small.** Two flows, two subagents, four specs, one report. Add a metric
    only if it tells technologies apart in a way that matters.
 6. **Stdlib only** in `agentic_bench/`, `harness_lib/`, hooks and skill scripts.

@@ -3,6 +3,7 @@ init -> builders (fixtures copied in) -> record-build -> qa-prepare -> evaluator
 (scorecards written by the test) -> qa-record (incl. a repair round) -> finalize."""
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import shutil
@@ -16,6 +17,12 @@ from agentic_bench import cli, workflow
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "subjects"
 PROMPTS = ROOT / "prompts"
+
+
+def needs_spec(*names: str):
+    """Specs are local-only (not versioned unless opted in): skip when one is absent."""
+    missing = [n for n in names if not (ROOT / "specs" / n / "SPEC.md").is_file()]
+    return unittest.skipIf(missing, f"spec not present locally: {', '.join(missing)}")
 
 
 def card(tech: str, score: float) -> dict:
@@ -48,9 +55,11 @@ class WorkflowTest(unittest.TestCase):
         for s in (ws / "scripts").glob("*.sh"):
             s.chmod(0o755)
 
+    @needs_spec("smoke-wordfreq")
     def test_full_run(self) -> None:
         init = self.cli("init", "--spec", "smoke-wordfreq", "--tech", "python", "go", "--run-id", "r1")
         self.assertEqual([t["id"] for t in init["technologies"]], ["python", "go"])
+        self.assertEqual((init["builder_model"], init["builder_effort"]), ("sonnet", "medium"))
         py, go = init["technologies"]
         ws = Path(py["workspace"])
         self.assertTrue((ws / "SPEC.md").is_file())
@@ -62,13 +71,15 @@ class WorkflowTest(unittest.TestCase):
         self.cli("init", "--spec", "smoke-wordfreq", "--tech", "python", "--run-id", "r1", expect=2)
 
         self.build(ws, "wordfreq_ref")
-        self.assertEqual(self.cli("record-build", "r1", "python", "--tokens", "200000", "--tool-uses", "80",
-                                  "--duration-ms", "600000")["status"], "succeeded")
+        rec = self.cli("record-build", "r1", "python", "--tokens", "200000", "--tool-uses", "80",
+                       "--duration-ms", "600000", "--model-id", "claude-sonnet-5-6")
+        self.assertEqual((rec["status"], rec["model_id"]), ("succeeded", "claude-sonnet-5-6"))
         bad = self.cli("record-build", "r1", "go", "--status", "failed", "--tokens", "90000")
         self.assertEqual(bad["status"], "failed")
         self.assertIn("README.md", " ".join(bad["delivery_problems"]))
 
-        prep = self.cli("qa-prepare", "r1")
+        prep = self.cli("qa-prepare", "r1", "--effort", "high")
+        self.assertEqual((prep["qa_model"], prep["qa_effort"]), ("opus", "high"))
         by = {t["id"]: t for t in prep["technologies"]}
         self.assertTrue(by["python"]["clean_rebuild"])
         passed, total = map(int, by["python"]["acceptance"].split("/"))
@@ -86,17 +97,28 @@ class WorkflowTest(unittest.TestCase):
         self.assertFalse(rec["ok"])
         self.assertIn("design", rec["repair_message"])
         (qa_py / "scorecard.json").write_text(json.dumps(card("python", 8)))
-        self.assertTrue(self.cli("qa-record", "r1", "python", "--tokens", "50000")["ok"])
+        self.assertTrue(self.cli("qa-record", "r1", "python", "--tokens", "50000",
+                                 "--model-id", "MODEL_ID: claude-opus-5-5")["ok"])
         qa_go = qa_py.parent / "go"
         (qa_go / "scorecard.json").write_text(json.dumps(card("go", 1)))
-        self.assertTrue(self.cli("qa-record", "r1", "go")["ok"])
+        rec = self.cli("qa-record", "r1", "go", "--model-id", "unknown")
+        self.assertTrue(rec["ok"])
+        self.assertIsNone(rec["model_id"])
 
         fin = self.cli("finalize", "r1")
         self.assertNotIn("ranking", fin)
         self.assertEqual(fin["best_per_metric"]["Shared acceptance tests passed"], ["python"])
-        self.assertEqual(set(fin["charts"]), {"correctness", "qa", "agent", "performance", "cost_vs_correctness"})
+        self.assertEqual(set(fin["charts"]), {"correctness", "qa", "agent", "performance", "cost_vs_correctness",
+                                              "cost_vs_qa", "time_vs_correctness", "time_vs_qa"})
         report = Path(fin["report"]).read_text()
+        self.assertIn("## Task\n\n**wordfreq — word frequency counter (smoke spec)**", report)
+        self.assertIn("| QA score (weighted) |", report)
         self.assertIn("# smoke-wordfreq: r1", report)
+        self.assertIn("Builder model: **sonnet** (`claude-sonnet-5-6 (not reported by 1)`), effort **medium**", report)
+        self.assertIn("QA model: **opus** (`claude-opus-5-5 (not reported by 1)`), effort **high**", report)
+        html = Path(fin["report_html"]).read_text()
+        self.assertIn("Builder model <b>sonnet</b> (<code>claude-sonnet-5-6 (not reported by 1)</code>), "
+                      "effort <b>medium</b>", html)
         self.assertIn("charts/correctness.svg", report)
         self.assertIn("<svg", Path(fin["report_html"]).read_text())
         runs = self.tmp / "runs" / "r1"
@@ -105,16 +127,71 @@ class WorkflowTest(unittest.TestCase):
                     "qa/python/harness_results/acceptance.json"):
             self.assertTrue((runs / rel).is_file(), rel)
         results = json.loads((runs / "results.json").read_text())
+        self.assertEqual(results["builder_model_ids"], {"python": "claude-sonnet-5-6", "go": None})
+        self.assertEqual(results["qa_model_ids"], {"python": "claude-opus-5-5", "go": None})
+        self.assertEqual((results["builder_effort"], results["qa_effort"]), ("medium", "high"))
+        build_py = json.loads((runs / "builds" / "python" / "build.json").read_text())
+        self.assertEqual((build_py["model"], build_py["model_id"], build_py["effort"]),
+                         ("sonnet", "claude-sonnet-5-6", "medium"))
+        qa_json = json.loads((runs / "qa" / "python" / "qa.json").read_text())
+        self.assertEqual((qa_json["model"], qa_json["model_id"], qa_json["effort"]), ("opus", "claude-opus-5-5", "high"))
         rate = next(m for m in results["metrics"] if m["id"] == "acceptance_pass_rate")
         self.assertEqual(rate["values"]["python"], 100.0)
         self.assertEqual(rate["values"]["go"], 0.0)      # its clean rebuild failed
 
         st = self.cli("status", "r1")
+        self.assertEqual((st["builder_effort"], st["qa_effort"]), ("medium", "high"))
+        self.assertEqual({r["technology"]: r["builder_model_id"] for r in st["technologies"]},
+                         {"python": "claude-sonnet-5-6", "go": None})
         self.assertEqual({r["technology"]: r["qa"] for r in st["technologies"]}, {"python": "succeeded", "go": "succeeded"})
         self.assertEqual(self.cli("list")["runs"][0], {"run_id": "r1", "spec": "smoke-wordfreq",
                                                        "technologies": ["python", "go"], "reported": True})
         self.assertIn("error", self.cli("status", "nope", expect=2))
 
+    @needs_spec("meeting-rooms")
+    def test_open_interface(self) -> None:
+        """meeting-rooms: the evaluator's adapter comes first, then the helper runs the suites."""
+        init = self.cli("init", "--spec", "meeting-rooms", "--tech", "python", "go", "--run-id", "r3")
+        ws = Path(init["technologies"][0]["workspace"])
+        spec_md = (ws / "SPEC.md").read_text()
+        self.assertEqual({p.name for p in ws.iterdir()} - {".git", ".gitignore"}, {"SPEC.md"})
+        brief = Path(init["technologies"][0]["agent_prompt"].split("BRIEF: ")[1].split("\n")[0]).read_text()
+        for leak in ("HR-1", "HIDDEN", "implied", "adapter"):
+            self.assertNotIn(leak, spec_md)
+            self.assertNotIn(leak, brief)
+        run = json.loads((self.tmp / "runs" / "r3" / "run.json").read_text())
+        self.assertIn("HR-1", [r["id"] for r in run["spec"]["hidden_requirements"]])
+        self.build(ws, "meetingrooms_ref")
+        self.cli("record-build", "r3", "python")
+        self.cli("record-build", "r3", "go", "--status", "failed")
+        self.assertIn("error", self.cli("qa-harness", "r3", expect=2))       # not prepared yet
+
+        by = {t["id"]: t for t in self.cli("qa-prepare", "r3")["technologies"]}
+        self.assertEqual([(by[t]["needs_adapter"], by[t]["acceptance"]) for t in ("python", "go")],
+                         [(True, None), (False, "0/0")])
+        qa = self.tmp / "work" / "r3" / "qa" / "python"
+        self.assertIn("ADAPTER READY", (qa / "BRIEF.md").read_text())
+        self.assertNotIn("ADAPTER READY", (qa.parent / "go" / "BRIEF.md").read_text())
+        self.assertIsNone(self._rate("r3", "python"))                        # pending is not 0 %
+
+        missing = self.cli("qa-harness", "r3")["technologies"]
+        self.assertEqual([(t["id"], t["ok"]) for t in missing], [("python", False)])
+        shutil.copy2(ROOT / "tests" / "fixtures" / "adapters" / "meetingrooms_ref.py", qa / "adapter.py")
+        done = self.cli("qa-harness", "r3")["technologies"][0]
+        passed, total = map(int, done["acceptance"].split("/"))
+        self.assertTrue(done["ok"])
+        self.assertEqual(passed, total)
+        self.assertGreater(total, 40)
+        self.assertTrue((self.tmp / "runs" / "r3" / "qa" / "python" / "harness_results" / "adapter.py").is_file())
+        self.assertEqual((self._rate("r3", "python"), self._rate("r3", "go")), (100.0, 0.0))
+        self.assertIn("implied requirements", (self.tmp / "runs" / "r3" / "report.html").read_text())
+
+    def _rate(self, run_id: str, tech: str):
+        self.cli("finalize", run_id)
+        results = json.loads((self.tmp / "runs" / run_id / "results.json").read_text())
+        return next(m for m in results["metrics"] if m["id"] == "acceptance_pass_rate")["values"][tech]
+
+    @needs_spec("smoke-wordfreq")
     def test_refresh_harness(self) -> None:
         self.cli("init", "--spec", "smoke-wordfreq", "--tech", "python", "--run-id", "r2")
         frozen = self.tmp / "runs" / "r2" / "spec"
@@ -128,13 +205,30 @@ class WorkflowTest(unittest.TestCase):
         with self.assertRaises(workflow.WorkflowError):
             workflow.refresh_harness(layout)
 
+    @needs_spec("log-analyzer")
     def test_unknown_spec_and_duplicate_tech(self) -> None:
         self.assertIn("error", self.cli("init", "--spec", "nope", "--tech", "python", expect=2))
         self.assertIn("duplicate", self.cli("init", "--spec", "log-analyzer", "--tech", "go", "Go", expect=2)["error"])
 
+    @needs_spec("smoke-wordfreq")
+    def test_effort_and_model_id(self) -> None:
+        cfg = cli.load_config(overrides=self.sets[1::2])
+        self.assertEqual(workflow.resolve_effort(cfg, "build", None), "medium")
+        self.assertEqual(workflow.resolve_effort(cfg, "qa", "xhigh"), "xhigh")
+        with self.assertRaises(workflow.WorkflowError):
+            workflow.resolve_effort(cfg, "build", "turbo")
+        with self.assertRaises(SystemExit):
+            with redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                cli.main([*self.sets, "init", "--spec", "smoke-wordfreq", "--tech", "go", "--effort", "turbo"])
+        clean = workflow.clean_model_id
+        self.assertEqual(clean("claude-sonnet-5-6"), "claude-sonnet-5-6")
+        self.assertEqual(clean("MODEL_ID: `claude-opus-4-6[1m]`"), "claude-opus-4-6[1m]")
+        for missing in (None, "", "unknown", "two words", "x" * 200):
+            self.assertIsNone(clean(missing), missing)
+
     def test_templates_render_with_their_placeholders(self) -> None:
         builder = workflow.render("builder.md", {k: "X" for k in ("TECH_LABEL", "TECH_HINTS", "WORKSPACE", "REPO", "ENVIRONMENT")})
-        qa = workflow.render("qa.md", {k: "X" for k in ("TECH_LABEL", "WORKSPACE", "CATEGORIES", "HARNESS_SUMMARY")})
+        qa = workflow.render("qa.md", {k: "X" for k in ("TECH_LABEL", "WORKSPACE", "CATEGORIES", "HARNESS_SUMMARY", "SPEC_NOTES")})
         for text in (builder, qa):
             self.assertNotIn("{{", text)
         with self.assertRaises(Exception):

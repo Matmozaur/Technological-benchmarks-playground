@@ -372,8 +372,11 @@ agentic_dev/work/
 .claude/settings.local.json
 __pycache__/
 *.pyc
-# Spec assets (sample logs, fixtures) are inputs, not build output.
-!agentic_dev/specs/**/assets/**
+# Specs and results are local-only: versioned only when the owner opts one in,
+# by adding an exception line, e.g. `!agentic_dev/specs/log-analyzer/` below.
+# Results are ignored here (agentic_dev/runs/) and in core_language/.gitignore.
+agentic_dev/specs/*
+!agentic_dev/specs/README.md
 
 # Local HTML overview / user manual (generated, not versioned)
 /MANUAL.html

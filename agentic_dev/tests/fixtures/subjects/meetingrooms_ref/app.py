@@ -228,6 +228,8 @@ def create_booking(raw, key):
     if start.date() != end.date() and not (end.time().hour == 0 and end.time().minute == 0
                                           and end.date() == start.date() + timedelta(days=1)):
         raise ApiError(400, "a booking is on one day")
+    if end <= datetime.now(timezone.utc):
+        raise ApiError(400, "the meeting is already over")
     if n < 1:
         raise ApiError(400, "attendees must be at least 1")
     room = room_of(body["room"])

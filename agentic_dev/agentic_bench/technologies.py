@@ -28,6 +28,7 @@ class Technology:
     hints: str
     check: str
     has_profile: bool
+    build_cache: tuple[str, ...] = ()   # globs left out of program size (build caches, intermediates)
 
     def to_json(self) -> dict:
         return {"id": self.id, "label": self.label, "has_profile": self.has_profile}
@@ -66,12 +67,16 @@ def load_profile(path: str | Path) -> Technology:
     for key in ("label", "hints", "check"):
         if key in data and not isinstance(data[key], str):
             raise ValueError(f"{path}: {key!r} must be a string")
+    cache = data.get("build_cache", [])
+    if not isinstance(cache, list) or not all(isinstance(x, str) for x in cache):
+        raise ValueError(f"{path}: 'build_cache' must be a list of strings")
     return Technology(
         id=stem_id,
         label=str(data.get("label") or stem_id),
         hints=str(data.get("hints") or f"Implement it in {data.get('label') or stem_id}.").strip(),
         check=str(data.get("check") or "").strip(),
         has_profile=True,
+        build_cache=tuple(cache),
     )
 
 

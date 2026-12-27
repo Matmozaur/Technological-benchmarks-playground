@@ -34,7 +34,7 @@ only processes you started.
 ```bash
 PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 PORT=$PORT bash subject/scripts/run.sh > evidence/server.log 2>&1 &  SRV=$!
-until curl -fs "localhost:$PORT/health" >/dev/null; do sleep 0.2; done
+until curl -fs "localhost:$PORT/health" >/dev/null; do sleep 0.2; done   # or the readiness check this build documents
 # ... attack it ...
 kill -TERM $SRV; wait $SRV   # should exit promptly; never leave a server running
 ```

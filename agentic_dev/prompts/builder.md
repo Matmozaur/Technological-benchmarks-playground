@@ -75,4 +75,4 @@ subagent. Log anything you add in `EXTENSIONS.md`.
 4. Verify like QA will: run the delivery checker (it rebuilds a clean copy),
    then try `run.sh` on bad input and on a large input.
 5. Finish with a short summary: what works, what doesn't, what you added to
-   your tooling.
+   your tooling. Its last line is `MODEL_ID: <your exact model ID>`.

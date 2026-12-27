@@ -509,6 +509,18 @@ class PerfTests(TmpCase):
             ok404 = perf.http_load(srv, "GET", "/missing", concurrency=1, duration_s=0.2, ok_status=[404])
             self.assertEqual(ok404["errors"], 0)
 
+    def test_http_load_fixed_rate(self):
+        """Open loop: the same number of requests whatever the server's speed, at the target rate."""
+        with Subject(FIXTURES / "http_echo").server(timeout=30) as srv:
+            res = perf.http_load(srv, "GET", "/missing", concurrency=4, duration_s=1.0, rate=50, ok_status=[404])
+            self.assertEqual(res["rate"], 50)
+            self.assertEqual(res["errors"], 0, res)
+            self.assertTrue(45 <= res["requests"] <= 50, res)
+            self.assertAlmostEqual(res["rps"], 50, delta=8)
+            self.assertIsNone(perf.http_load(srv, "GET", "/missing", duration_s=0.1, ok_status=[404])["rate"])
+            with self.assertRaises(ValueError):
+                perf.http_load(srv, "GET", "/", rate=0)
+
     def test_generate_text_deterministic_and_exact(self):
         a = perf.generate_text(self.tmp / "a.txt", 1_500_000, vocab_size=2000, seed=7)
         b = perf.generate_text(self.tmp / "b.txt", 1_500_000, vocab_size=2000, seed=7)

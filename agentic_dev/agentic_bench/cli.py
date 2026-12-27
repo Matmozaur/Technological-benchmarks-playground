@@ -4,6 +4,7 @@
   init          create a run: frozen spec, one workspace + brief per technology
   record-build  after a builder finished: delivery check and usage -> build.json
   qa-prepare    clean rebuild + shared harness for every build, evaluator briefs
+  qa-harness    specs with an open interface: shared suites through the evaluators' adapters
   qa-record     after an evaluator finished: validate and store its scorecard
   finalize      results.json, report.md, report.html and charts (free; rerun any time)
   status | list | doctor
@@ -23,6 +24,8 @@ def _usage(p: argparse.ArgumentParser, model: bool = False) -> None:
     p.add_argument("--tokens", type=int, help="total_tokens from the completion notice")
     p.add_argument("--tool-uses", type=int, help="tool_uses from the completion notice")
     p.add_argument("--duration-ms", type=int, help="duration_ms from the completion notice")
+    p.add_argument("--model-id", help="exact model ID from the subagent's final `MODEL_ID: <id>` line "
+                                      "(omit or `unknown` if it reported none)")
     if model:
         p.add_argument("--model", help="model the builder ran on")
 
@@ -38,6 +41,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--spec", required=True)
     p.add_argument("--tech", nargs="+", required=True)
     p.add_argument("--model")
+    p.add_argument("--effort", choices=workflow.EFFORTS, help="builder reasoning effort (default: build.effort)")
     p.add_argument("--run-id")
     p = sub.add_parser("record-build")
     p.add_argument("run_id")
@@ -46,9 +50,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("qa-prepare")
     p.add_argument("run_id")
     p.add_argument("--model")
+    p.add_argument("--effort", choices=workflow.EFFORTS, help="evaluator reasoning effort (default: qa.effort)")
     p.add_argument("--tech", nargs="+")
     p.add_argument("--refresh-harness", action="store_true",
                    help="re-copy the QA-only harness from specs/ first (refused if SPEC.md changed)")
+    p = sub.add_parser("qa-harness")
+    p.add_argument("run_id")
+    p.add_argument("--tech", nargs="+")
     p = sub.add_parser("qa-record")
     p.add_argument("run_id")
     p.add_argument("tech")
@@ -65,14 +73,17 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config(args.config, args.set)
     w = workflow
     usage = lambda: dict(status=args.status, tokens=args.tokens, tool_uses=args.tool_uses,  # noqa: E731
-                         duration_ms=args.duration_ms)
+                         duration_ms=args.duration_ms, model_id=args.model_id)
     try:
         if args.cmd == "init":
-            out = w.init_run(cfg, args.spec, args.tech, args.model, args.run_id)
+            out = w.init_run(cfg, args.spec, args.tech, args.model, args.run_id, effort=args.effort)
         elif args.cmd == "record-build":
             out = w.record_build(cfg, args.run_id, args.tech, model=args.model, **usage())
         elif args.cmd == "qa-prepare":
-            out = w.qa_prepare(cfg, args.run_id, args.model, args.tech, refresh=args.refresh_harness)
+            out = w.qa_prepare(cfg, args.run_id, args.model, args.tech, refresh=args.refresh_harness,
+                               effort=args.effort)
+        elif args.cmd == "qa-harness":
+            out = w.qa_harness(cfg, args.run_id, args.tech)
         elif args.cmd == "qa-record":
             out = w.qa_record(cfg, args.run_id, args.tech, **usage())
         elif args.cmd == "finalize":

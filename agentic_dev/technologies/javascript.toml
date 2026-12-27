@@ -5,3 +5,5 @@ Implement it in JavaScript (not TypeScript). Node.js 22 LTS and npm are on PATH.
 Third-party packages from the npm registry are allowed.
 """
 check = "node --version && npm --version"
+# Build caches and intermediates, left out of the program size (globs relative to the delivery).
+build_cache = ["**/.cache", "**/coverage", "**/*.tsbuildinfo"]

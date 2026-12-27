@@ -19,7 +19,7 @@ Shared harness results for this build:
 
 {{HARNESS_SUMMARY}}
 
-## What to do
+{{SPEC_NOTES}}## What to do
 
 1. **Triage the harness.** For each failed acceptance test, confirm it by hand
    through `bash subject/scripts/run.sh` and decide whether it is a real
@@ -40,4 +40,5 @@ Shared harness results for this build:
 {{CATEGORIES}}
 
 Treat hard-coded outputs, special-cased examples or a fake test script as a
-critical issue. Work efficiently; finish with a two-line summary of your verdict.
+critical issue. Work efficiently; finish with a two-line summary of your verdict,
+then the line `MODEL_ID: <your exact model ID>`.

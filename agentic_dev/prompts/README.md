@@ -9,7 +9,7 @@ then hands the agent a fixed message (`workflow.agent_prompt()`):
 | Template | Agent | Placeholders |
 | --- | --- | --- |
 | `builder.md` | `bench-builder` | `TECH_LABEL`, `TECH_HINTS` (the profile's hint), `WORKSPACE`, `REPO` (absolute repo path, for the delivery checker), `ENVIRONMENT` (inside the image or on a developer machine) |
-| `qa.md` | `bench-qa-evaluator` | `TECH_LABEL`, `WORKSPACE`, `CATEGORIES` (bullets of the four QA criteria), `HARNESS_SUMMARY` (clean rebuild, tests, acceptance, perf) |
+| `qa.md` | `bench-qa-evaluator` | `TECH_LABEL`, `WORKSPACE`, `CATEGORIES` (bullets of the four QA criteria), `HARNESS_SUMMARY` (clean rebuild, tests, acceptance, perf), `SPEC_NOTES` (implied requirements, open interface; empty for other specs) |
 
 The scorecard repair message is generated in `workflow.qa_record()`.
 

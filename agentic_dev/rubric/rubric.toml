@@ -1,25 +1,42 @@
 # The QA evaluator's rubric: four criteria it scores 0-10 from evidence
-# (anchors in RUBRIC.md). Nothing is weighted or combined: the report shows these
-# scores next to every measured metric.
+# (anchors in RUBRIC.md). The report shows each score next to every measured
+# metric, plus one composite, the QA score: the weighted mean of the four scores
+# with the `weight`s below (renormalized over the scores present; none -> no QA
+# score). There is no overall ranking. The weights live only here, not in
+# RUBRIC.md: the evaluator gets RUBRIC.md and scores each criterion on its own;
+# the helper applies the weights afterwards.
+#
+# Why these weights:
+#   correctness 0.40  a program that does the wrong thing is useless, however
+#                     robust, fast or clean it is
+#   robustness  0.25  one-shot agentic builds most often fail on edge, invalid and
+#                     hostile input: the biggest differentiator after correctness
+#   design      0.20  how easily the build can be changed later, by people or agents
+#   performance 0.15  matters, but the shared stress workload already measures it
+#                     objectively and most specs set modest limits
 
-version = "3.0"
+version = "3.1"
 
 [[category]]
 id = "correctness"
 name = "Correctness"
+weight = 0.40
 summary = "Does it do what the spec says, including edge cases beyond the shared tests?"
 
 [[category]]
 id = "robustness"
 name = "Robustness"
+weight = 0.25
 summary = "Invalid, hostile and weird input, error handling, failure modes, security."
 
 [[category]]
 id = "performance"
 name = "Performance"
+weight = 0.15
 summary = "Speed and memory at every size tried, and how they scale, beyond the shared stress workload."
 
 [[category]]
 id = "design"
 name = "Design & code quality"
-summary = "Architecture, readability, idiomatic use, delivered tests, ease of change."
+weight = 0.20
+summary = "Architecture, API design (where the spec leaves the interface open), readability, idiomatic use, delivered tests, ease of change."

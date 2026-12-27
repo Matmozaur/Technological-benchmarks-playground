@@ -172,18 +172,33 @@ def _rewind(stdin: Any) -> None:
 def http_load(srv: Server, method: str, path: str | Callable[[int], str], concurrency: int = 4,
               duration_s: float = 5.0, json: Any = None, body: Any = None, headers: dict | None = None,
               timeout: float = 10.0, ok_status: Iterable[int] | None = None,
-              max_requests: int | None = None) -> dict:
-    """Closed-loop load: ``concurrency`` threads, each with a keep-alive connection,
-    send requests back-to-back for ``duration_s``.
+              max_requests: int | None = None, rate: float | None = None,
+              request: Callable[[int], tuple] | None = None) -> dict:
+    """HTTP load from ``concurrency`` threads, each with a keep-alive connection.
+
+    Closed loop (default): each thread sends its next request as soon as the last
+    one is answered, for ``duration_s``, so a faster server gets more requests.
+    Open loop (``rate`` = requests/s over all threads): request ``i`` is due at
+    ``start + i / rate`` whatever the server does, so every subject gets the same
+    load. A latency is then measured from the request's due time, not its send
+    time, so queueing (in the server or because all threads are busy) counts and
+    a slow server cannot hide it (no coordinated omission). Compare latencies of
+    different subjects only at the same ``rate``; ``concurrency`` must be large
+    enough to keep up (``rate`` x expected latency, with headroom).
 
     ``path``, ``json`` and ``body`` may be callables ``f(i)`` of a global request
-    index (unique payloads). A request is an error when there is no response or the
+    index (unique payloads). ``request`` (a callable ``f(i) -> (method, path, json, headers)``)
+    replaces ``method``, ``path``, ``json``, ``body`` and ``headers`` when those vary per request.
+    A request is an error when there is no response or the
     status is not in ``ok_status`` (default 200–399). Latencies are of successful
     requests. Returns ``{"requests", "errors", "rps", "p50_ms", "p95_ms", "p99_ms",
-    "max_ms", "mean_ms", "duration_s", "concurrency", "status_counts", "error_samples"}``.
+    "max_ms", "mean_ms", "duration_s", "concurrency", "rate", "status_counts",
+    "error_samples"}`` (``rate`` is the target rate or None).
     Note: a pure-Python client tops out at a few thousand requests/s; use the
     numbers relatively (all subjects see the same client).
     """
+    if rate is not None and rate <= 0:
+        raise ValueError("rate must be > 0 requests/s")
     ok_set = set(ok_status) if ok_status is not None else set(range(200, 400))
     counter = itertools.count()
     deadline_holder = {"t": 0.0}
@@ -196,7 +211,16 @@ def http_load(srv: Server, method: str, path: str | Callable[[int], str], concur
     host, port = srv.host, srv.port
     base_headers = dict(headers or {})
 
-    def build(i: int) -> tuple[str, bytes | None, dict]:
+    def build(i: int) -> tuple[str, str, bytes | None, dict]:
+        if request is not None:
+            verb, p, payload, extra = request(i)
+            hdrs = {**base_headers, **(extra or {})}
+            data = None
+            if payload is not None:
+                data = _json.dumps(payload).encode("utf-8")
+                if not any(k.lower() == "content-type" for k in hdrs):
+                    hdrs["Content-Type"] = "application/json"
+            return verb.upper(), (p if p.startswith("/") else "/" + p), data, hdrs
         p = path(i) if callable(path) else path
         hdrs = dict(base_headers)
         if json is not None:
@@ -208,7 +232,7 @@ def http_load(srv: Server, method: str, path: str | Callable[[int], str], concur
             data = b.encode("utf-8") if isinstance(b, str) else b
         else:
             data = None
-        return (p if p.startswith("/") else "/" + p), data, hdrs
+        return method.upper(), (p if p.startswith("/") else "/" + p), data, hdrs
 
     def worker() -> None:
         conn = None
@@ -221,14 +245,21 @@ def http_load(srv: Server, method: str, path: str | Callable[[int], str], concur
             i = next(counter)
             if max_requests is not None and i >= max_requests:
                 break
-            p, data, hdrs = build(i)
-            t0 = time.perf_counter()
+            if rate:
+                due = deadline_holder["start"] + i / rate
+                if due >= deadline_holder["t"]:
+                    break
+                wait = due - time.perf_counter()
+                if wait > 0:
+                    time.sleep(wait)
+            verb, p, data, hdrs = build(i)
+            t0 = due if rate else time.perf_counter()
             try:
                 if conn is None:
                     conn = http.client.HTTPConnection(host, port, timeout=timeout)
                     conn.connect()
                     _nodelay(conn)
-                conn.request(method.upper(), p, body=data, headers=hdrs)
+                conn.request(verb, p, body=data, headers=hdrs)
                 resp = conn.getresponse()
                 resp.read()
                 dt = time.perf_counter() - t0
@@ -239,7 +270,7 @@ def http_load(srv: Server, method: str, path: str | Callable[[int], str], concur
                 else:
                     errs += 1
                     if len(local_samples) < 3:
-                        local_samples.append(f"HTTP {resp.status} for {method} {p}")
+                        local_samples.append(f"HTTP {resp.status} for {verb} {p}")
                 if resp.will_close:
                     conn.close()
                     conn = None
@@ -267,6 +298,7 @@ def http_load(srv: Server, method: str, path: str | Callable[[int], str], concur
 
     threads = [threading.Thread(target=worker, daemon=True) for _ in range(max(1, int(concurrency)))]
     t_start = time.perf_counter()
+    deadline_holder["start"] = t_start
     deadline_holder["t"] = t_start + float(duration_s)
     for t in threads:
         t.start()
@@ -281,7 +313,7 @@ def http_load(srv: Server, method: str, path: str | Callable[[int], str], concur
         "p50_ms": ms(percentile(lat_all, 50)), "p95_ms": ms(percentile(lat_all, 95)),
         "p99_ms": ms(percentile(lat_all, 99)), "max_ms": ms(lat_all[-1] if lat_all else None),
         "mean_ms": ms(sum(lat_all) / ok_n if ok_n else None), "duration_s": round(elapsed, 3),
-        "concurrency": int(concurrency), "status_counts": {str(k): v for k, v in sorted(statuses.items())},
+        "concurrency": int(concurrency), "rate": rate, "status_counts": {str(k): v for k, v in sorted(statuses.items())},
         "error_samples": samples,
     }
 

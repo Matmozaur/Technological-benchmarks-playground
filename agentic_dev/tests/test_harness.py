@@ -60,6 +60,32 @@ class HarnessTest(unittest.TestCase):
         self.assertIn("building", (out / "build.log").read_text())
         self.assertIn("2/3 passed", harness.summary_text(s))
 
+    def test_program_size_after_build_before_tests(self) -> None:
+        ws = self.subject("go", build="mkdir -p bin && head -c 5000 /dev/zero > bin/app")
+        write(ws / "scripts" / "test.sh", "#!/usr/bin/env bash\nhead -c 2000000 /dev/zero > test_cache.bin\n")
+        s = harness.run_harness(self.cfg, self.layout, "go", self.src)
+        size = s["program_size"]
+        self.assertGreaterEqual(size["bytes"], 5000)
+        self.assertLess(size["bytes"], 100_000)          # the test.sh output is not counted
+        self.assertIn(".git", size["excluded"])
+        self.subject("go", build="exit 3")
+        self.assertNotIn("program_size", harness.run_harness(self.cfg, self.layout, "go", self.src))
+
+    def test_program_size_rules(self) -> None:
+        root = self.tmp / "delivery"
+        write(root / "src" / "main.rs", "x" * 100)
+        write(root / "target" / "release" / "app", "y" * 1000)
+        write(root / "target" / "release" / "build" / "dep.rlib", "z" * 50_000)
+        write(root / "sub" / "obj" / "tmp.o", "z" * 50_000)
+        write(root / ".git" / "objects" / "pack", "z" * 50_000)
+        write(root / "SPEC.md", "z" * 50_000)
+        (root / "target" / "release" / "app-hardlink").hardlink_to(root / "target" / "release" / "app")
+        (root / "link").symlink_to(root / "target" / "release" / "build" / "dep.rlib")
+        size = util.program_size(root, ["target/*/build", "**/obj"])
+        self.assertEqual((size["bytes"], size["files"]), (1100, 2))
+        self.assertEqual(size["mb"], 0.0)
+        self.assertEqual(util.program_size(root)["bytes"], 1100 + 100_000)
+
     def test_failed_build_skips_suites(self) -> None:
         self.subject("go", build="exit 3")
         s = harness.run_harness(self.cfg, self.layout, "go", self.src)

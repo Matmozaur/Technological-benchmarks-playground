@@ -2,6 +2,7 @@
 Project dedicated to comparing against each other the technologies we may use for a given task.
 
 Each directory in the project corresponds to a family of technologies we want to benchmark.
+For a diagram overview of the whole repo, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ### [core_language](core_language/)
 
@@ -25,7 +26,8 @@ development**, as a Claude Code workflow run from this repository:
    behaviour and stress, reviews the design and scores it 0–10 on four criteria. The result is
    a report with charts that puts every metric side by side: acceptance pass rate, clean
    rebuild, QA scores and issues, builder tokens, tool calls and time, and the stress-workload
-   performance. There are no weights, no overall score and no ranking.
+   performance, plus a weighted QA score (weights in `agentic_dev/rubric/rubric.toml`), with
+   quality plotted against cost and time. There is no overall ranking.
 
 See [agentic_dev/README.md](agentic_dev/README.md). An HTML overview and user manual can be
 generated locally as `MANUAL.html` (gitignored).

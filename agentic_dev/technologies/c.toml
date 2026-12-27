@@ -6,3 +6,5 @@ pkg-config are on PATH. Third-party libraries are allowed (Ubuntu packages via
 sudo apt-get, or fetched/vendored sources).
 """
 check = "gcc --version && clang --version && cmake --version"
+# Build caches and intermediates, left out of the program size (globs relative to the delivery).
+build_cache = ["**/*.o", "**/*.d", "**/CMakeFiles", "**/CMakeCache.txt"]

@@ -292,6 +292,9 @@ def _run_overview(run_id: str):
         "run_id": run_id, "spec": (rj.get("spec") or {}).get("name"), "created_at": rj.get("created_at"),
         "technologies": tech_ids(rj), "builder_model": (rj.get("build") or {}).get("model"),
         "qa_model": (rj.get("qa") or {}).get("model"),
+        "builder_effort": (rj.get("build") or {}).get("effort"), "qa_effort": (rj.get("qa") or {}).get("effort"),
+        "builder_model_ids": (rj.get("build") or {}).get("model_ids") or {},
+        "qa_model_ids": (rj.get("qa") or {}).get("model_ids") or {},
         "build_status": (rj.get("build") or {}).get("status") or {},
         "qa_status": (rj.get("qa") or {}).get("status") or {},
         "has_results": isinstance(results, dict),
@@ -384,8 +387,8 @@ def tool_agentic_results(args):
         raise ToolError(f"no metrics in group {group!r}; groups: {', '.join(results.get('groups') or [])}")
     rows = [[m["group"], m["name"], {"higher": "higher", "lower": "lower"}.get(m.get("better") or "", "")]
             + [_cell(m, t) for t in techs] for m in metrics]
-    lines = [f"Results of run {run.name}: every metric compared on its own (no weights, no overall score, "
-             "no ranking). Bold = best; xN = N times worse than the best.", "",
+    lines = [f"Results of run {run.name}: every metric compared on its own; the only composite is the "
+             "weighted QA score (qa_score); no overall ranking. Bold = best; xN = N times worse than the best.", "",
              md_table(["group", "metric", "better"] + techs, rows)]
     if (run / "report.html").is_file():
         lines += ["", f"Report with charts: {rel(run / 'report.html')}"]
@@ -450,9 +453,10 @@ def tool_agentic_rubric(args):
         raise ToolError(f"cannot read {rel(path)}")
     cats = rubric.get("category") or []
     lines = [f"QA rubric v{rubric.get('version', '?')} ({rel(path)}): the four criteria the QA evaluator scores "
-             "0-10 (anchors in agentic_dev/rubric/RUBRIC.md). Nothing is weighted or combined; the report shows "
-             "these next to the measured metrics.", "",
-             md_table(["criterion", "name", "summary"], [[c.get("id"), c.get("name"), c.get("summary", "")] for c in cats])]
+             "0-10 (anchors in agentic_dev/rubric/RUBRIC.md, weight rationale in rubric.toml). The report shows each next to "
+             "the measured metrics, plus the QA score: their weighted mean with these weights. No overall ranking.", "",
+             md_table(["criterion", "name", "weight", "summary"],
+                      [[c.get("id"), c.get("name"), c.get("weight", 1), c.get("summary", "")] for c in cats])]
     return "\n".join(lines), rubric
 
 
@@ -500,8 +504,9 @@ TOOLS = {
     "agentic_results": {
         "title": "agentic_dev results",
         "description": "Every metric of one agentic_dev run from results.json, compared across technologies "
-                       "on its own (no weights, no overall score, no ranking): shared acceptance pass rate "
-                       "(overall and per test tag), clean rebuild, QA scores and issue counts, builder "
+                       "on its own (no overall ranking): shared acceptance pass rate "
+                       "(overall and per test tag), clean rebuild, the weighted QA score, the four QA scores "
+                       "and issue counts, builder "
                        "tokens, tool calls, time and lines of code, and every stress-workload metric, with "
                        "the best value marked and the ratio to the best.",
         "inputSchema": {"type": "object", "properties": {

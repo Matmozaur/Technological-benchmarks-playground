@@ -1,8 +1,9 @@
 """Turn a run's measurements and QA scorecards into results.json (docs/ARCHITECTURE.md §9).
 
-No weights, no overall score, no ranking. Every metric is compared on its own:
-its value per technology, which technologies have the best value, and, for costs
-and performance, how many times worse than the best each one is.
+Every metric is compared on its own: its value per technology, which technologies
+have the best value, and, for costs and performance, how many times worse than the
+best each one is. The one composite is the QA score (`qa_score`): the weighted mean
+of the four QA criteria, weights from rubric.toml. There is no overall ranking.
 """
 from __future__ import annotations
 
@@ -59,6 +60,24 @@ def metric(mid: str, name: str, group: str, values: dict[str, Any], *, unit: str
     return m
 
 
+def qa_weights(rubric: dict) -> dict[str, float]:
+    """category id -> weight from rubric.toml (a category without `weight` counts 1)."""
+    return {c["id"]: float(c.get("weight", 1.0)) for c in rubric["category"]}
+
+
+def qa_score(rubric: dict, card: dict | None) -> float | None:
+    """Weighted mean (0-10) of the QA scores in `card`, weights from rubric.toml. A missing
+    category is left out and the remaining weights are renormalized; None if no score at all."""
+    scores = (card or {}).get("scores") or {}
+    total = wsum = 0.0
+    for cid, w in qa_weights(rubric).items():
+        e = scores.get(cid)
+        if isinstance(e, dict) and _num(e.get("score")) and w > 0:
+            total += w * float(e["score"])
+            wsum += w
+    return round(total / wsum, 2) if wsum else None
+
+
 def _tags(acceptance: dict | None) -> dict[str, list[int]]:
     """tag -> [passed, total] over the acceptance tests (a test counts under each of its tags)."""
     out: dict[str, list[int]] = {}
@@ -112,6 +131,10 @@ def compute(rubric: dict, data: dict[str, dict]) -> dict:
             rate[t] = None
             continue
         acc = h[t].get("acceptance") or {}
+        if harness_ok(h[t]) and acc.get("ran") is False:    # still waiting for the evaluator's adapter
+            rate[t] = None
+            warnings.append(f"{t}: the shared suites did not run ({acc.get('reason', 'unknown')})")
+            continue
         passed, total = int(acc.get("passed") or 0), int(acc.get("total") or 0) or n_tests
         rate[t] = round(100.0 * passed / total, 1) if total else None
         detail[t] = f"{passed}/{total}"
@@ -132,9 +155,17 @@ def compute(rubric: dict, data: dict[str, dict]) -> dict:
             else:
                 vals[t] = 0.0 if not harness_ok(h[t]) else None
         metrics.append(metric(f"acceptance_tag_{tag}", tag.replace("_", " "), GROUPS[1], vals, unit="%",
-                              better="higher", detail=det, scale_max=100))
+                              better="higher", detail=det, scale_max=100,
+                              description=f"share of the shared acceptance tests tagged `{tag}` that passed"))
 
     # ---- QA evaluation
+    weights = qa_weights(rubric)
+    wtot = sum(weights.values()) or 1.0
+    metrics.append(metric("qa_score", "QA score (weighted)", GROUPS[2],
+                          {t: qa_score(rubric, data[t].get("scorecard")) for t in techs}, unit="/10",
+                          better="higher", scale_max=10,
+                          description="weighted mean of the QA criteria: " + ", ".join(
+                              f"{c['id']} {weights[c['id']] / wtot:.0%}" for c in rubric["category"])))
     for c in rubric["category"]:
         vals = {}
         for t in techs:
@@ -148,27 +179,42 @@ def compute(rubric: dict, data: dict[str, dict]) -> dict:
             card = data[t].get("scorecard")
             vals[t] = None if card is None else sum(1 for i in card.get("issues") or []
                                                     if isinstance(i, dict) and i.get("severity") == sev)
-        metrics.append(metric(f"issues_{sev}", f"Issues found: {sev}", GROUPS[2], vals, better="lower"))
+        metrics.append(metric(f"issues_{sev}", f"Issues found: {sev}", GROUPS[2], vals, better="lower",
+                              description=f"{sev} issues the QA evaluator found and backed with evidence "
+                                          "(severities in rubric/RUBRIC.md)"))
 
     # ---- builder agent
     tot = {t: b[t].get("totals") or {} for t in techs}
-    metrics.append(metric("build_status", "Build status", GROUPS[3], {t: b[t].get("status") for t in techs}))
+    metrics.append(metric("build_status", "Build status", GROUPS[3], {t: b[t].get("status") for t in techs},
+                          description="how the builder subagent ended: succeeded, failed or budget_exceeded"))
     metrics.append(metric("tokens", "Builder tokens", GROUPS[3], {t: tot[t].get("total_tokens") for t in techs},
-                          unit="tokens", better="lower", ratio=True))
+                          unit="tokens", better="lower", ratio=True,
+                          description="tokens of the builder subagent as its completion notice reports them "
+                                      "(the cost of the build)"))
     metrics.append(metric("tool_calls", "Builder tool calls", GROUPS[3], {t: tot[t].get("tool_calls") for t in techs},
-                          better="lower", ratio=True))
+                          better="lower", ratio=True,
+                          description="tool calls (edits, commands, reads) the builder subagent made"))
     metrics.append(metric("minutes", "Builder time", GROUPS[3],
                           {t: (round(tot[t]["wall_clock_s"] / 60, 1) if tot[t].get("wall_clock_s") else None) for t in techs},
                           unit="min", better="lower", ratio=True,
                           description="parallel builders share one machine, so times include contention"))
     metrics.append(metric("loc", "Lines of code", GROUPS[3],
-                          {t: (b[t].get("artifacts") or {}).get("loc_total") for t in techs}, unit="lines"))
+                          {t: (b[t].get("artifacts") or {}).get("loc_total") for t in techs}, unit="lines",
+                          description="non-blank lines of source the builder delivered, tests included"))
     metrics.append(metric("tooling_added", "Skills/agents the builder added", GROUPS[3],
                           {t: (len((b[t].get("extensions") or {}).get("skills") or [])
                                + len((b[t].get("extensions") or {}).get("agents") or [])) if b[t] else None
-                           for t in techs}))
+                           for t in techs},
+                          description="project skills and subagents the builder created for itself while it ran"))
 
     # ---- performance
+    size = {t: ((h[t] or {}).get("program_size") or {}).get("mb") for t in techs}
+    metrics.append(metric("program_size_mb", "program_size_mb", GROUPS[4], size, unit="MB", better="lower",
+                          ratio=True,
+                          description="program size: on-disk size of the delivery after the clean rebuild (sources, "
+                                      "build outputs and the dependencies it installed, such as a virtualenv), "
+                                      "without .git, the spec copies and the build caches listed in the "
+                                      "technology profile; runtimes installed outside the delivery are not counted"))
     perf: dict[str, dict] = {}
     for t in techs:
         for m in (data[t].get("perf") or {}).get("metrics") or []:

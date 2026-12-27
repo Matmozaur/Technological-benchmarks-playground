@@ -11,6 +11,7 @@ import contextlib
 import http.client
 import json as _json
 import os
+import random
 import shlex
 import signal
 import socket
@@ -131,6 +132,16 @@ class HttpResult:
 
 # --------------------------------------------------------------------- helpers
 def free_port(host: str = "127.0.0.1") -> int:
+    """A random free port below the ephemeral range, so that neither outgoing connections
+    nor a harness running in parallel are likely to take it before the subject binds it."""
+    for _ in range(50):
+        port = random.randrange(15000, 32000)
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind((host, port))
+                return port
+            except OSError:
+                continue
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind((host, 0))
         return s.getsockname()[1]

@@ -14,12 +14,14 @@ result is a **report of every metric side by side**:
 | --- | --- | --- |
 | Correctness | delivery contract met, clean rebuild, own tests pass, shared acceptance pass rate | helper |
 | Acceptance tests by tag | pass rate per test tag (functional, edge case, invalid input, …) | helper |
-| QA evaluation | correctness, robustness, performance, design (0-10 each); issues by severity | QA evaluator |
+| QA evaluation | QA score (weighted mean of the four); correctness, robustness, performance, design (0-10 each); issues by severity | QA evaluator (score: helper) |
 | Builder agent | tokens, tool calls, time, lines of code, tooling it added | helper |
-| Performance | every metric of the spec's stress workload (time, memory, …) | helper |
+| Performance | program size (MB on disk after the clean rebuild), then every metric of the spec's stress workload (time, memory, throughput, fixed-rate latency, …) | helper |
 
-**No weights, no overall score, no ranking.** Each metric is compared on its own:
-the best value is marked, and costs and performance also get the ratio to the best.
+Each metric is compared on its own: the best value is marked, and costs and
+performance also get the ratio to the best. The **only composite is the QA score**
+(`qa_score`, §9.1), the weighted mean of the four QA criteria with the weights in
+`rubric/rubric.toml`. **No overall ranking.**
 
 Measurements belong to the deterministic helper (`python3 -m agentic_bench`); LLMs
 only judge what needs judgement, and they cite evidence.
@@ -27,7 +29,7 @@ only judge what needs judgement, and they cite evidence.
 ## 2. Two flows, two subagents
 
 ```
-/bench-run <spec> <tech>...                 /bench-qa <run_id> [model=...]
+/bench-run <spec> <tech>...                 /bench-qa <run_id> [model=... effort=...]
   init ─► bench-builder × N (parallel)         qa-prepare  (clean rebuild + shared suites, per tech, sequential)
        └► record-build (per builder)              └► bench-qa-evaluator × N (parallel)
        └► status                                       └► qa-record (one repair round if the card is invalid)
@@ -37,6 +39,14 @@ only judge what needs judgement, and they cite evidence.
 The Claude Code session orchestrates (skills `bench-run`, `bench-qa`); it passes each
 `agent_prompt` verbatim and records usage exactly as the completion notices report it
 (`total_tokens`, `tool_uses`, `duration_ms`). It never builds, fixes or grades anything itself.
+
+**Models.** Defaults: builders `sonnet`, evaluators `opus`, both at effort `medium`
+(`build.*` / `qa.*` in `config.toml`; `--model`, `--effort` on `init` and `qa-prepare`).
+The skill passes `model:` and `effort:` to every Agent call. The alias is not enough to
+reproduce a run, so each subagent ends its final reply with `MODEL_ID: <id>`, the exact
+model ID from its own system prompt (or `unknown`). The skill passes that line's value to
+`record-build` / `qa-record --model-id`; the helper keeps it only if it looks like a
+model ID, otherwise records `null`, and never derives it from the alias.
 
 | Agent | Preloaded skills | Guard role | Sees |
 | --- | --- | --- | --- |
@@ -69,13 +79,19 @@ id = "go"
 label = "Go 1.27"
 hints = "Implement it in Go. Go 1.27 is on PATH as go."   # short, factual, symmetric
 check = "go version"                                   # doctor's toolchain check
+build_cache = []                                       # globs left out of program size (§7)
 ```
 
-An unknown technology still works with a generic profile (label = the argument).
+`build_cache` lists the technology's build caches and intermediates inside the
+delivery, as globs relative to it (`**` for any depth), e.g. Rust
+`["target/*/build", "target/*/deps", "target/*/incremental", "target/debug", …]`, C#
+`["**/obj"]`, Python `["**/__pycache__", …]`. Only caches and intermediates belong
+there, never outputs or installed dependencies. An unknown technology still works
+with a generic profile (label = the argument, no `build_cache`).
 
 ### 3.3 Configuration — `config.toml`
 
-Paths, default models, `max_parallel`, harness timeouts and `perf_scale`, the rubric
+Paths, default models and efforts, `max_parallel`, harness timeouts and `perf_scale`, the rubric
 path. Override per command: `--set section.key=value` (before the subcommand).
 
 ## 4. Run layout
@@ -96,14 +112,17 @@ runs/<run_id>/                      # measured outputs, written only by the help
   qa/<tech>/{scorecard.json, QA_REPORT.md, evidence/, qa.json, harness_results/}
 ```
 
-`layout.py` owns every path. `run.json` holds the spec, technologies, models and the
-per-technology statuses (`build.status`, `qa.status`).
+`layout.py` owns every path. `run.json` holds the spec, technologies, model aliases and
+efforts (`build.model`, `build.effort`, `qa.model`, `qa.effort`), the per-technology
+statuses (`build.status`, `qa.status`) and the reported exact model IDs
+(`build.model_ids`, `qa.model_ids`: `{tech: id | null}`).
 
 `build.json`:
 
 ```json
 {"technology": "go", "status": "succeeded | failed | budget_exceeded", "agent_status": "completed",
- "model": "opus", "delivery_valid": true, "delivery_problems": [],
+ "model": "sonnet", "model_id": "claude-sonnet-5-6", "effort": "medium",
+ "delivery_valid": true, "delivery_problems": [],
  "totals": {"total_tokens": 412000, "tool_calls": 160, "wall_clock_s": 1830.0},
  "artifacts": {"files": 14, "loc_total": 1210, "loc_by_ext": {".go": 1100}, "test_files": 3},
  "extensions": {"skills": [], "agents": [], "logged": true}}
@@ -148,12 +167,30 @@ JSON even when everything fails. Written from `SPEC.md` alone, never from an imp
 
 `acceptance.json`: `{"total", "passed", "failed", "errored", "skipped", "duration_s",
 "tests": [{"id", "requirements", "tags", "status", "duration_s", "message"}]}`; tags
-`functional | edge_case | invalid_input | robustness | concurrency | security`.
+`functional | edge_case | invalid_input | robustness | concurrency | security | implied`.
 
 `perf.json`: `{"metrics": [{"name", "value", "unit", "better": "higher|lower",
 "kind": "performance|resource", "description"}], "notes"}`; a metric the subject failed
 to produce has `"value": null` and an `"error"`. `HARNESS_PERF_SCALE` (from
-`harness.perf_scale`) scales the workload.
+`harness.perf_scale`) scales the workload. Every metric needs a `description` that
+starts with what it is in plain words ("read latency: …"); the report prints it.
+
+Latency of an HTTP service is only measured from a **fixed-rate (open-loop) load**,
+`perf.http_load(..., rate=N)`: every build gets the same requests per second and a
+latency counts from when the request was due. A closed-loop (back-to-back) load
+measures throughput only; its latency is not comparable, because a slower server
+gets less load and so a shorter queue.
+
+### 6.0 Implied requirements and open interfaces (optional)
+
+* `HIDDEN.md`: requirement lines (`HR-*`) that follow from `SPEC.md` but are never shown to
+  builders, each ending with `[what implies it]`. `spec.py` parses them into `run.json`
+  (`spec.hidden_requirements`), their tests carry the tag `implied` (so the report shows
+  their pass rate), the QA brief points to them and the report lists them.
+* `adapter_template.py`: the builder designs the interface. The suites then call every build
+  through an adapter that its evaluator writes (`qa/<tech>/adapter.py`, or `$HARNESS_ADAPTER`).
+  It only translates; what the API cannot do stays `Unsupported` and fails. API design is half of
+  the design criterion (`RUBRIC.md`). Flow: §7.1. `meeting-rooms` uses both.
 
 ### 6.1 `harness_lib`
 
@@ -174,7 +211,7 @@ HTTP subjects are supported too (`subject.server()`, `perf.http_load`).
 `qa-prepare`, per technology and sequentially (so perf numbers never compete):
 copies the workspace to `qa/<tech>/subject/` without VCS, dependency and build
 directories (the builder's `CLAUDE.md` becomes `CLAUDE.builder.md`), runs `build.sh`,
-then `test.sh`, and if the build passed, the shared acceptance suite and stress
+measures the **program size** if it passed, then `test.sh`, and if the build passed, the shared acceptance suite and stress
 workload. Each step has a timeout from config and kills its process group.
 `--refresh-harness` first re-copies the QA-only `harness/` from `specs/<spec>/` into the
 run's frozen spec, to fix a harness bug after the builds; it is refused when `SPEC.md`
@@ -182,8 +219,17 @@ changed (the builders' input must stay identical) and is recorded in `run.json`
 (`harness_refreshed`).
 `harness_results/summary.json`:
 
+Program size (`util.program_size`): the bytes of every regular file of the rebuilt
+`subject/` (sources, build outputs, installed dependencies such as a virtualenv)
+except `.git`, the spec copies (`SPEC.md`, `spec_assets/`) and the profile's
+`build_cache` globs (§3.2); symlinks are not followed, a hard-linked file counts
+once. Taken right after `build.sh`, so test builds and caches from `test.sh` do not
+count. Runtimes installed outside the delivery (the Python interpreter, the .NET
+runtime) are not counted, so it is the size of what the delivery itself ships.
+
 ```json
 {"build": {"ran": true, "exit_code": 0, "timed_out": false, "duration_s": 41.2},
+ "program_size": {"bytes": 6050000, "mb": 6.05, "files": 41, "excluded": [".git", "SPEC.md", "spec_assets", "..."]},
  "tests": {...}, "acceptance": {..., "total": 66, "passed": 63, "failed": 3, "errored": 0, "skipped": 0},
  "perf": {..., "metrics": 5, "metrics_missing": 0}}
 ```
@@ -191,8 +237,18 @@ changed (the builders' input must stay identical) and is recorded in `run.json`
 It then seeds the evaluator's directory and renders `BRIEF.md` from `prompts/qa.md`.
 The evaluator triages the harness failures, attacks the program (bench-qa-testing),
 reviews code and tests, and writes `scorecard.json`, `QA_REPORT.md` and `evidence/`.
-`qa-record` validates the card, copies the results to `runs/` and writes `qa.json`; an
+`qa-record` validates the card, copies the results to `runs/` and writes `qa.json`
+(usage, `model`, `model_id`, `effort`); an
 invalid card gets one `repair_message` round.
+
+### 7.1 Open interface: two turns
+
+`qa-prepare` runs only `build.sh` and `test.sh` and returns `needs_adapter: true`. The evaluator's
+first turn writes `adapter.py` and ends with `ADAPTER READY`. When all are done, `qa-harness`
+restores the harness, runs the shared suites through each adapter, one build at a time, and stores
+the adapter as `harness_results/adapter.py` for audit. Its `message` starts the evaluator's second
+turn: grading as usual. Until then the pass rate is `null`, not 0. A build whose
+clean rebuild failed needs no adapter.
 
 ## 8. Scorecard — `qa/<tech>/scorecard.json`
 
@@ -230,26 +286,44 @@ and the valid scorecards into a flat list of metrics (§1 lists them). Each metr
 * `best`: the technologies with the best value (ties share it).
 * `ratio`: for costs and performance only: how many times worse than the best.
 * `detail`: extra text per value, e.g. `63/66` for pass rates.
+* `qa_score` (group QA evaluation, 0-10, higher is better) = Σ wᵢ·scoreᵢ / Σ wᵢ over
+  the criteria that have a score, `wᵢ` = `weight` in `rubric/rubric.toml` (a criterion
+  without one counts 1); `null` if there is no score. Computed only in
+  `compare.qa_score`.
+* `program_size_mb` (group Performance): `summary.json` `program_size.mb` (see §7).
+* `description`: what the metric measures in plain words; every metric has one, and
+  the report prints it under the metric's name (HTML) or in "What the metrics mean" (Markdown).
 * A missing input gives `null` and a warning. A build whose clean rebuild failed gets
   a 0 % acceptance pass rate. An invalid scorecard counts as no QA evaluation.
 
 ### 9.2 `results.json`
 
 ```json
-{"schema_version": "3.0", "run_id": "...", "spec": "log-analyzer", "builder_model": "opus", "qa_model": "sonnet",
+{"schema_version": "3.0", "run_id": "...", "spec": "log-analyzer", "builder_model": "sonnet", "qa_model": "opus",
+ "builder_effort": "medium", "qa_effort": "medium",
+ "builder_model_ids": {"go": "claude-sonnet-5-6"}, "qa_model_ids": {"go": "claude-opus-5-5"},
  "technologies": ["python", "go", "rust"], "groups": ["Correctness", ...], "metrics": [...], "warnings": []}
 ```
 
 ### 9.3 Report
 
+* Header (both formats): builder and QA model alias, exact model IDs as reported, effort.
+* Both open with the task: the spec's H1 title and the overview paragraphs before
+  its first `##` (`spec.describe`, read from the frozen `spec/SPEC.md`); the HTML
+  also lists every requirement in a collapsible `<details>`.
 * `report.html`: self-contained. Inline charts, the all-metrics table (best in bold,
-  `×N` = times worse than the best) and each evaluator's summary, scores and issues.
-* `report.md`: the same tables, with the charts as images from `charts/`.
+  `×N` = times worse than the best, each metric's description under its name) and
+  each evaluator's summary, scores and issues.
+* `report.md`: the same tables, with the charts as images from `charts/`, plus a
+  "Quality against cost and time" table (pass rate, QA score, tokens, time per technology)
+  and a "What the metrics mean" list (every metric's description, by group).
 * `charts/*.svg`: stdlib SVG, light and dark mode, hover tooltips.
   * `correctness`: pass rate overall and per tag.
-  * `qa`: QA scores and issue counts.
+  * `qa`: QA score, the four QA scores and issue counts.
   * `agent`: tokens, tool calls, time, lines of code.
-  * `cost_vs_correctness`: a scatter of tokens against pass rate.
+  * scatters of quality against cost (builder tokens) and time (builder minutes,
+    `wall_clock_s`): `cost_vs_correctness` and `time_vs_correctness` (acceptance
+    pass rate), `cost_vs_qa` and `time_vs_qa` (QA score).
   * `performance`: one panel per stress metric.
 
   Small multiples are horizontal bars, one panel per metric and one row per
@@ -259,10 +333,11 @@ and the valid scorecards into a flat list of metrics (§1 lists them). Each metr
 ## 10. Commands
 
 ```bash
-python3 -m agentic_bench init --spec <spec> --tech <tech>... [--model M] [--run-id ID]
-python3 -m agentic_bench record-build <run_id> <tech> [--status S] [--tokens N --tool-uses N --duration-ms N]
-python3 -m agentic_bench qa-prepare <run_id> [--model M] [--tech <tech>...] [--refresh-harness]
-python3 -m agentic_bench qa-record <run_id> <tech> [--status S] [--tokens N --tool-uses N --duration-ms N]
+python3 -m agentic_bench init --spec <spec> --tech <tech>... [--model M] [--effort E] [--run-id ID]
+python3 -m agentic_bench record-build <run_id> <tech> [--status S] [--tokens N --tool-uses N --duration-ms N] [--model-id ID]
+python3 -m agentic_bench qa-prepare <run_id> [--model M] [--effort E] [--tech <tech>...] [--refresh-harness]
+python3 -m agentic_bench qa-harness <run_id> [--tech <tech>...]      # open interface only (§7.1)
+python3 -m agentic_bench qa-record <run_id> <tech> [--status S] [--tokens N --tool-uses N --duration-ms N] [--model-id ID]
 python3 -m agentic_bench finalize <run_id>
 python3 -m agentic_bench status <run_id> | list | doctor
 ```

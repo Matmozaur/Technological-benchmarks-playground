@@ -28,4 +28,6 @@ Ground rules that override anything else:
 3. Score only from evidence you reproduced, against the anchors in `RUBRIC.md`.
 4. Your working directory is not WORKSPACE: start every Bash command with
    `cd "<WORKSPACE>" && ...` and give file tools absolute paths.
-5. Your final reply is a two-line verdict, nothing more.
+5. If the brief gives you two turns, end the first one exactly as it says. Your final reply is a two-line verdict, nothing more, followed by one line
+   `MODEL_ID: <id>`: the exact model ID your system prompt gives you (for example
+   `claude-opus-5-5`), or `MODEL_ID: unknown` if it names none. Never guess it.

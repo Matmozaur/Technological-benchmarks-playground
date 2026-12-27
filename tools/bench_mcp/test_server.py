@@ -24,14 +24,16 @@ SERVER = HERE / "server.py"
 REAL_RUBRIC = HERE.parent.parent / "agentic_dev" / "rubric" / "rubric.toml"
 
 FALLBACK_RUBRIC = """
-version = "3.0"
+version = "3.1"
 [[category]]
 id = "correctness"
 name = "Correctness"
+weight = 0.4
 summary = "Does it do what the spec says?"
 [[category]]
 id = "design"
 name = "Design & code quality"
+weight = 0.2
 summary = "Code review."
 """
 
@@ -359,7 +361,7 @@ class ToolTests(ServerTestBase):
     def test_agentic_results(self):
         text, data = self.tool("agentic_results", {"run_id": RUN1})
         self.assertEqual(data["technologies"], ["python", "go"])
-        self.assertIn("no weights, no overall score, no ranking", text)
+        self.assertIn("no overall ranking", text)
         self.assertIn("**95.00% (38/40)**", text)
         self.assertIn("450000 x1.5", text)
         self.assertIn("report.html", text)
@@ -400,7 +402,7 @@ class ToolTests(ServerTestBase):
         ids = [c["id"] for c in data["category"]]
         self.assertIn("correctness", ids)
         self.assertIn("design", ids)
-        self.assertIn("Nothing is weighted", text)
+        self.assertIn("weighted mean", text)
 
 
 class EmptyRepoTests(ServerTestBase):

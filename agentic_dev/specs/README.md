@@ -7,14 +7,19 @@ in the scores, so write specs like contracts. Binding formats:
 [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) §3.1 (spec), §5.1 (delivery), §6 (harness).
 `/bench-new-spec` drafts a spec with you.
 
+**Specs are not versioned.** Everything here except this README is gitignored, so
+specs (and their hidden harnesses) stay local. To version one, add an exception
+such as `!agentic_dev/specs/log-analyzer/` to the root `.gitignore`. Tests that
+need a spec skip when it is absent.
+
 ## Available specs
 
 | Spec | Requirements | What it stresses |
 | --- | --- | --- |
 | [`smoke-wordfreq`](smoke-wordfreq/SPEC.md) | 9 | tiny and cheap: checks the pipeline end to end |
 | [`log-analyzer`](log-analyzer/SPEC.md) | 7 | strict line parsing, aggregation, nearest-rank percentiles, exact text/JSON output, deterministic tie order, exit codes, 1M lines with bounded memory |
-| [`booking-service`](booking-service/SPEC.md) | 9 | HTTP/JSON backend: validation and error precedence, half-open interval overlaps, availability, `Idempotency-Key` replays, consistency under parallel requests, mixed read/write load |
-| [`meeting-rooms`](meeting-rooms/SPEC.md) | 8 | terse, ticket-style spec: crash-safe persistence, caching a slow, rate-limited, flaky upstream (ETag revalidation, stale-if-error, request coalescing), idempotency across restarts, concurrency, restart time |
+| [`booking-service`](booking-service/SPEC.md) | 9 | HTTP/JSON backend: validation and error precedence, half-open interval overlaps, availability, `Idempotency-Key` replays, consistency under parallel requests, throughput and fixed-rate read/write latency |
+| [`meeting-rooms`](meeting-rooms/SPEC.md) | 8 + 14 implied | a vague ticket: the builder designs the API and works out the implied rules (hidden, `harness/HIDDEN.md`); crash-safe persistence, a slow, rate-limited, flaky upstream, safe retries, concurrency, restart time |
 
 ## Layout
 
@@ -73,6 +78,12 @@ Write it from `SPEC.md` alone (ARCHITECTURE §6): `run_acceptance.sh`, `run_perf
 `HARNESS.md` mapping requirements to tests. Copy the structure of
 `log-analyzer/harness/`. Tests must check exact output wherever the spec is exact, and
 tolerate whatever the spec leaves open.
+
+### Vague on purpose
+
+The rules above are for precise specs. `meeting-rooms` breaks them deliberately, to measure judgement:
+no API is defined (each evaluator writes an adapter from `harness/adapter_template.py`) and what the
+ticket only implies is listed in `harness/HIDDEN.md` for QA. See ARCHITECTURE §6.0 and §7.1.
 
 ## Validating (free)
 

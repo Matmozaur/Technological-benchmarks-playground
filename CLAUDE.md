@@ -8,8 +8,10 @@ working inside it.
 | Suite | What it compares | Entry point |
 | ----- | ---------------- | ----------- |
 | [`core_language/`](core_language/) | Raw compute performance of C, C++, Rust, Go, Java, Python and Mojo on identical tasks (hyperfine) | `cd core_language && make build && make bench` |
-| [`agentic_dev/`](agentic_dev/) | How well technologies suit **fully autonomous, one-shot agentic development**: a Claude Code workflow builds the same spec in every technology with isolated subagents, then a separate QA workflow tests every build and reports all metrics side by side (no weights, no ranking) | `/bench-run <spec> <techs>` then `/bench-qa <run_id>` |
+| [`agentic_dev/`](agentic_dev/) | How well technologies suit **fully autonomous, one-shot agentic development**: a Claude Code workflow builds the same spec in every technology with isolated subagents, then a separate QA workflow tests every build and reports all metrics side by side plus a weighted QA score (no overall ranking) | `/bench-run <spec> <techs>` then `/bench-qa <run_id>` |
 | `old/` | Legacy REST-API comparison (wrk). Frozen: do not modify or extend | — |
+
+Repo-wide architecture overview (diagrams): [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Golden rules (all suites)
 
@@ -21,6 +23,8 @@ working inside it.
    are gitignored outputs of the runners (for agentic_dev: of the helper,
    `python3 -m agentic_bench`). A PreToolUse hook (`.claude/hooks/protect_results.py`)
    blocks hand edits there. Benchmark agents work in `agentic_dev/work/**`.
+   Specs (`agentic_dev/specs/*/`) are local-only too: never commit a spec or a
+   result unless the user names it; opt one in with a `!` line in `.gitignore`.
 3. **Docker-first.** Suites run in containers with resource limits from config
    (`.env` / `config.toml`) so results are reproducible. Local runs are for
    development.

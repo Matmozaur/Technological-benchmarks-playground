@@ -86,6 +86,8 @@ def lint(spec_arg: str) -> dict:
         errors.append("missing '## Interface' section")
     if spec.kind is None:
         errors.append("no kind found; add a line like '- **kind**: `cli`' (or `http`) in ## Interface")
+    elif (d / "harness" / "adapter_template.py").is_file():
+        info.append("open interface (harness/adapter_template.py): the builder designs the API, so none is required here")
     elif spec.kind == "http":
         if "/health" not in text:
             errors.append("kind http: SPEC.md must define GET /health returning 200 when ready")
@@ -147,6 +149,13 @@ def lint(spec_arg: str) -> dict:
                         "little to measure")
     if not (prefixes.get("SR") or prefixes.get("IR")):
         info.append("no SR/IR requirement; consider input-validation/security and interface requirements")
+
+    # -- implied requirements
+    for r in spec.hidden:
+        if not re.search(r"\[.+\]\s*$", r.text):
+            warnings.append("HIDDEN.md %s: end the line with [what in SPEC.md implies it]" % r.id)
+    if "HIDDEN" in text or "HR-" in text:
+        errors.append("SPEC.md mentions the hidden requirements")
 
     # -- assets
     spec_refs = set(re.findall(r"spec_assets/([\w./-]+)", text))

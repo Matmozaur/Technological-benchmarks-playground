@@ -36,7 +36,7 @@ REQUIREMENT_RE = re.compile(
     r"^\s*[-*]\s+\*\*(?P<id>[A-Z]{2,4}-\d+(?:\.\d+)?)\*\*\s*"
     r"(?:\((?P<priority>MUST|SHOULD|MAY)\))?\s*[:\u2014\u2013-]?\s*(?P<text>.+)$")
 KIND_RE = re.compile(r"^\s*[-*]?\s*\**kind\**\s*[:=]\s*`?(?P<kind>cli|http)`?", re.I | re.M)
-TAGS = {"functional", "edge_case", "invalid_input", "robustness", "concurrency", "security"}
+TAGS = {"functional", "edge_case", "invalid_input", "robustness", "concurrency", "security", "implied"}
 STATUSES = {"passed", "failed", "errored", "skipped"}
 
 errors: list[str] = []
@@ -221,6 +221,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--spec", default="SPEC.md")
     ap.add_argument("--kind", choices=["cli", "http"], help="override the kind parsed from SPEC.md")
     ap.add_argument("--subject", help="a reference subject (already built) to run the harness against")
+    ap.add_argument("--adapter", help="open interface (harness/adapter_template.py): the reference's adapter.py")
     ap.add_argument("--timeout", type=float, default=1200.0, help="per script run (default 1200 s)")
     ap.add_argument("--perf-scale", default="0.05", help="HARNESS_PERF_SCALE for the dummy/reference perf run")
     ap.add_argument("--skip-perf", action="store_true")
@@ -233,6 +234,14 @@ def main(argv: list[str] | None = None) -> int:
     else:
         warn(f"{a.spec} not found - requirement coverage not checked")
     kind = a.kind or kind or "cli"
+    hidden = os.path.join(h, "HIDDEN.md")
+    if os.path.isfile(hidden):
+        spec_reqs = spec_reqs + parse_spec(hidden)[0]
+        ok("HIDDEN.md: implied requirements included in the coverage check")
+    if os.path.isfile(os.path.join(h, "adapter_template.py")):
+        os.environ["HARNESS_ADAPTER"] = os.path.abspath(a.adapter or os.path.join(h, "adapter_template.py"))
+        if a.subject and not a.adapter:
+            err("open interface: --subject also needs --adapter")
 
     # 1. layout
     for f in ("HARNESS.md", "run_acceptance.sh", "run_perf.sh"):

@@ -6,3 +6,5 @@ and uv are available. The system interpreter is externally managed (PEP 668), so
 packages go into a virtual environment. Third-party packages from PyPI are allowed.
 """
 check = "python3 --version && uv --version"
+# Build caches and intermediates, left out of the program size (globs relative to the delivery).
+build_cache = ["**/__pycache__", "**/.pytest_cache", "**/.mypy_cache", "**/.ruff_cache"]

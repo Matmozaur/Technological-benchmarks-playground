@@ -7,8 +7,8 @@ This benchmark is a **Claude Code workflow**: two slash commands in a Claude Cod
 session in this repository.
 
 ```
-/bench-run log-analyzer python go rust model=opus        # build: one isolated subagent per technology
-/bench-qa  20261226-101500-log-analyzer model=sonnet     # grade: separately, ideally another model
+/bench-run log-analyzer python go rust                   # build: one isolated subagent per technology (sonnet)
+/bench-qa  20261226-101500-log-analyzer                  # grade: separately, with another model (opus)
 /bench-results 20261226-101500-log-analyzer              # how they compare, and why (free)
 ```
 
@@ -22,8 +22,8 @@ session in this repository.
    program with invalid input, weird behaviour and stress, reviews the code, and
    writes a 0–10 scorecard with evidence.
 3. **Report.** `finalize` puts every measurement and every QA score side by side,
-   compares each metric on its own, and writes `report.html` with charts. There are
-   no weights and no overall score.
+   compares each metric on its own, adds one weighted QA score, and writes
+   `report.html` with charts. There is no overall ranking.
 
 ```
 /bench-run ─► init ─► bench-builder × N ─► record-build
@@ -63,14 +63,20 @@ session. Try the tiny spec first:
 /bench-qa <run_id> model=sonnet
 ```
 
-* `/bench-run <spec> <tech>... [model=…]` confirms, creates the run, starts the
+* `/bench-run <spec> <tech>... [model=…] [effort=…]` confirms, creates the run, starts the
   builders (at most `build.max_parallel` at once) and records each one's tokens,
   tool uses and duration as it finishes.
-* `/bench-qa <run_id> [model=…] [tech …]` prepares and starts the evaluators (at
+* `/bench-qa <run_id> [model=…] [effort=…] [tech …]` prepares and starts the evaluators (at
   most `qa.max_parallel`), records their scorecards (one repair round if a card is
   invalid), then writes the report.
 * `/bench-results [<run_id> …]` explains and compares results.
 * `/bench-new-spec` authors a new spec with its harness.
+
+Defaults (`config.toml`): builders run on `sonnet`, evaluators on `opus`, both at
+effort `medium` (`low | medium | high | xhigh | max`). Every subagent ends its reply
+with `MODEL_ID: <id>`, the exact model it ran on (e.g. `claude-sonnet-5-6`); the
+report header shows the alias, the exact IDs and the effort of both roles
+(an ID the agent didn't report stays `null`).
 
 ## Inputs
 
@@ -79,7 +85,7 @@ session. Try the tiny spec first:
 | `smoke-wordfreq` | Tiny word counter: validates the pipeline cheaply |
 | `log-analyzer` | The main benchmark: strict parsing, aggregation, percentiles, exact text/JSON output, error handling, 1M-line inputs |
 | `booking-service` | An HTTP backend: meeting-room bookings with overlap rules, availability, idempotent retries, no double booking under parallel requests, mixed read/write load |
-| `meeting-rooms` | The hard HTTP backend, written like a real ticket (terse, some gaps): durable bookings that survive `kill -9`, caching a slow, rate-limited, flaky upstream directory (ETag, stale data, one call for concurrent misses), idempotent retries across restarts |
+| `meeting-rooms` | The hard HTTP backend, written like a vague ticket: the builder designs the API (graded by QA) and has to work out implied requirements it is never shown; durable bookings that survive `kill -9`, a slow, rate-limited, flaky upstream directory, safe retries, no double booking |
 
 A spec is `SPEC.md` (what builders get) plus `harness/` (the shared tests, QA
 only). See [specs/README.md](specs/README.md).
@@ -96,25 +102,39 @@ gets a 0 % acceptance pass rate.
 ## The report
 
 `finalize` writes `report.html` (open it in a browser), `report.md` and
-`charts/*.svg`. Every metric is shown side by side for all technologies. There
-are **no weights, no overall score and no ranking**. The best value per metric is
+`charts/*.svg`. It opens with the task (the spec's title and overview; the HTML
+also lists every requirement in a collapsible section). Every metric is shown
+side by side for all technologies. The one composite is the **QA score**: the
+weighted mean of the four QA scores, with the weights in `rubric/rubric.toml`
+(correctness 0.40, robustness 0.25, design 0.20, performance 0.15, rationale
+in its comments; they are kept out of the evaluator's `RUBRIC.md`; a missing score is left out and the other weights
+renormalized). There is **no overall ranking**. The best value per metric is
 in bold, and costs and performance also show how many times worse than the best
-each technology is (`×1.8`).
+each technology is (`×1.8`). Every metric comes with a one-line explanation of
+what it measures (under its name in the HTML, in "What the metrics mean" in the
+Markdown).
 
 | Group | Metrics |
 | --- | --- |
 | Correctness | delivery contract met, clean rebuild, own tests pass, shared acceptance pass rate |
 | Acceptance tests by tag | pass rate per test tag: functional, edge case, invalid input, robustness, … |
-| QA evaluation | the evaluator's 0–10 scores for correctness, robustness, performance and design; issues found by severity |
+| QA evaluation | the weighted QA score; the evaluator's 0–10 scores for correctness, robustness, performance and design; issues found by severity |
 | Builder agent | tokens, tool calls, time, lines of code, skills/agents it added |
-| Performance | every metric of the spec's stress workload (wall time, peak memory, memory growth, start-up, …) |
+| Performance | program size (MB on disk after the clean rebuild: sources, build outputs and installed dependencies, without build caches), then every metric of the spec's stress workload (wall time, memory, start-up, throughput, fixed-rate p99 latency, …) |
+
+HTTP latency is measured only at a **fixed request rate** that is the same for
+every build (open loop). Under a back-to-back load a slower server gets fewer
+requests and so a shorter queue, and can show a better p99 than a faster one;
+that load is used for throughput only.
 
 Charts (light and dark mode, hover for exact values and ratios):
 
 * pass rate, overall and by test tag;
 * QA scores and issue counts;
 * builder tokens, tool calls, time and lines of code;
-* cost against correctness: tokens vs pass rate;
+* quality against cost and time: four scatters, builder tokens and builder time
+  each against the acceptance pass rate and the QA score (report.md also has them
+  as a table);
 * one panel per performance metric.
 
 Each technology keeps one color in every chart. QA anchors are in

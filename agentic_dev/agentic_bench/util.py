@@ -133,6 +133,40 @@ def copy_subject(src: str | Path, dst: str | Path) -> None:
     )
 
 
+# ----------------------------------------------------------------- program size
+SIZE_EXCLUDED_TOP = ("SPEC.md", "spec_assets")   # the spec copies every workspace gets
+
+
+def program_size(root: str | Path, build_cache: Iterable[str] = ()) -> dict:
+    """On-disk size of a rebuilt delivery: every regular file under `root` except `.git`
+    (any depth), the spec copies and the paths matched by the technology's `build_cache`
+    globs (relative to `root`, `**` for any depth). Symlinks are not followed and a
+    hard-linked file counts once. Returns {"bytes", "mb", "files", "excluded"}."""
+    root = Path(root)
+    skip = {root / n for n in SIZE_EXCLUDED_TOP}
+    for pat in build_cache:
+        skip.update(root.glob(pat))
+    seen: set[tuple[int, int]] = set()
+    total = files = 0
+    for dirpath, dirnames, filenames in os.walk(root):
+        d = Path(dirpath)
+        dirnames[:] = [n for n in dirnames if n != ".git" and d / n not in skip]
+        for n in filenames:
+            f = d / n
+            if f in skip:
+                continue
+            try:
+                st = f.lstat()
+            except OSError:
+                continue
+            if not f.is_symlink() and (st.st_dev, st.st_ino) not in seen:
+                seen.add((st.st_dev, st.st_ino))
+                total += st.st_size
+                files += 1
+    return {"bytes": total, "mb": round(total / 1_000_000, 2), "files": files,
+            "excluded": [".git", *SIZE_EXCLUDED_TOP, *build_cache]}
+
+
 # ----------------------------------------------------------------- LOC counting
 SOURCE_EXTS = {
     ".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".kt", ".kts",

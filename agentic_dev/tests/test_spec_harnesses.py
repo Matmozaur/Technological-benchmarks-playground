@@ -20,7 +20,7 @@ HARNESS = ROOT / "specs" / "smoke-wordfreq" / "harness"
 LIB = ROOT / "harness_lib"
 FIXTURES = ROOT / "tests" / "fixtures" / "subjects"
 SPEC_REQUIREMENTS = {"FR-1", "FR-2", "FR-3", "FR-4", "FR-5", "FR-6", "IR-1", "NFR-2"}
-VALID_TAGS = {"functional", "edge_case", "invalid_input", "robustness", "concurrency", "security"}
+VALID_TAGS = {"functional", "edge_case", "invalid_input", "robustness", "concurrency", "security", "implied"}
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "harness_lib")
 
 # Tests the buggy subject (tie order by first appearance, usage errors exit 1) must fail …
@@ -39,6 +39,7 @@ BUGGY_MUST_PASS = {
 }
 
 
+@unittest.skipUnless(HARNESS.is_dir(), "spec not present locally (specs are not versioned unless opted in)")
 class SmokeHarnessTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -186,6 +187,7 @@ LOG_MUTANTS = [
 ]
 
 
+@unittest.skipUnless(LOG_HARNESS.is_dir(), "spec not present locally (specs are not versioned unless opted in)")
 class LogAnalyzerHarnessTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -269,6 +271,7 @@ BOOKING_MUTANTS = [
 ]
 
 
+@unittest.skipUnless(BOOKING_HARNESS.is_dir(), "spec not present locally (specs are not versioned unless opted in)")
 class BookingServiceHarnessTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -324,7 +327,7 @@ class BookingServiceHarnessTest(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         doc = json.loads((self.tmp / "out_perf" / "perf.json").read_text())
         self.assertEqual({m["name"] for m in doc["metrics"]},
-                         {"startup_s", "write_rps", "mixed_rps", "mixed_p99_ms", "peak_rss_mb"})
+                         {"startup_s", "mixed_rps", "read_p99_ms", "write_p99_ms"})
         for m in doc["metrics"]:
             self.assertIsNotNone(m["value"], m)
             self.assertFalse(m.get("error"), m)
@@ -333,21 +336,31 @@ class BookingServiceHarnessTest(unittest.TestCase):
 
 
 MR_HARNESS = ROOT / "specs" / "meeting-rooms" / "harness"
-MR_REQUIREMENTS = {"FR-1", "FR-2", "FR-3", "FR-4", "FR-5", "FR-6", "IR-1"}
+MR_ADAPTER = ROOT / "tests" / "fixtures" / "adapters" / "meetingrooms_ref.py"
+MR_REQUIREMENTS = {f"FR-{i}" for i in range(1, 7)} | {"IR-1"} | {f"HR-{i}" for i in range(1, 15)}
 MR_MUTANTS = [
     ("buffered_journal", "        self.f.flush()\n        os.fsync(self.f.fileno())\n", "",
-     {"persist.crash_during_writes"}, {"persist.restart_keeps_bookings", "bookings.overlap"}),
+     {"persist.crash_during_writes"}, {"persist.restart_keeps_bookings", "bookings.overlap_refused"}),
     ("no_etag", "            if self.etag and self.rooms is not None:", "            if False:",
-     {"cache.revalidates_with_etag"}, {"cache.fresh_data_not_refetched"}),
+     {"directory.revalidates_with_etag"}, {"directory.normal_use_is_cheap"}),
     ("no_single_flight", "                if not self.fetching:", "                if True:",
-     {"cache.one_call_for_concurrent_misses"}, {"cache.stale_when_directory_errors"}),
+     {"directory.one_call_for_many_clients"}, {"directory.failing"}),
     ("no_stale", "                self.last_error = err\n", "                self.last_error = err\n                self.rooms = None\n",
-     {"cache.stale_when_directory_errors", "cache.stale_when_directory_down"}, {"cache.no_data_is_503"}),
+     {"directory.failing", "directory.unreachable"}, {"directory.no_data_yet"}),
     ("keys_not_persisted", "                    if rec.get(\"key\"):", "                    if False:",
-     {"idem.survives_crash"}, {"idem.replay"}),
+     {"retry.after_crash"}, {"retry.same_booking_again"}),
+    ("closed_intervals", "< end and start < parse_time(b[\"end\"], \"\")", "<= end and start <= parse_time(b[\"end\"], \"\")",
+     {"bookings.back_to_back"}, {"bookings.overlap_refused"}),
+    ("starts_in_period", "        if (lo and e <= lo)", "        if (lo and s < lo)",
+     {"bookings.period_overlaps"}, {"bookings.find_in_period"}),
+    ("past_allowed", "    if end <= datetime.now(timezone.utc):", "    if False:",
+     {"rules.meeting_already_over"}, {"rules.length_and_grid"}),
+    ("offset_dropped", "    return t.astimezone(timezone.utc)", "    return t.replace(tzinfo=timezone.utc)",
+     {"rules.other_utc_offset"}, {"bookings.book_and_look_up"}),
 ]
 
 
+@unittest.skipUnless(MR_HARNESS.is_dir(), "spec not present locally (specs are not versioned unless opted in)")
 class MeetingRoomsHarnessTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -356,6 +369,7 @@ class MeetingRoomsHarnessTest(unittest.TestCase):
         shutil.copytree(LIB, cls.tmp / "harness" / "harness_lib", ignore=IGNORE)
         shutil.copytree(FIXTURES / "meetingrooms_ref", cls.tmp / "ref", ignore=IGNORE)
         cls.env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "HARNESS_PERF_SCALE")}
+        cls.env["HARNESS_ADAPTER"] = str(MR_ADAPTER)
         cmds = {"ref": ["bash", "harness/run_acceptance.sh", "ref", "out_ref"],
                 "perf": ["bash", "harness/run_perf.sh", "ref", "out_perf"]}
         for name, old, new, _, _ in MR_MUTANTS:
@@ -384,7 +398,7 @@ class MeetingRoomsHarnessTest(unittest.TestCase):
 
     def test_reference_passes_everything(self):
         doc = self._acceptance("ref")
-        self.assertGreaterEqual(doc["total"], 35)
+        self.assertGreaterEqual(doc["total"], 40)
         bad = [(t["id"], t["message"][:300]) for t in doc["tests"] if t["status"] not in ("passed", "skipped")]
         self.assertEqual(bad, [])
         self.assertTrue(all(set(t["tags"]) <= VALID_TAGS and t["tags"] for t in doc["tests"]))
@@ -403,8 +417,7 @@ class MeetingRoomsHarnessTest(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         doc = json.loads((self.tmp / "out_perf" / "perf.json").read_text())
         self.assertEqual({m["name"] for m in doc["metrics"]},
-                         {"startup_s", "write_rps", "mixed_rps", "mixed_p99_ms", "directory_calls", "recovery_s",
-                          "peak_rss_mb"})
+                         {"startup_s", "mixed_rps", "read_p99_ms", "write_p99_ms", "directory_calls"})
         for m in doc["metrics"]:
             self.assertIsNotNone(m["value"], m)
             self.assertFalse(m.get("error"), m)

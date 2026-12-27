@@ -6,7 +6,9 @@ call a model. Each returns a JSON-serialisable dict for the CLI.
 """
 from __future__ import annotations
 
+import ast
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,6 +26,8 @@ from .technologies import list_profiles, resolve_technology
 
 AGENT_STATUSES = ("completed", "failed", "stopped", "max_turns")
 REQUIRED_FILES = ("README.md", "scripts/build.sh", "scripts/test.sh", "scripts/run.sh")
+EFFORTS = ("low", "medium", "high", "xhigh", "max")   # the Agent tool's `effort` values
+MODEL_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@/\[\]-]{0,99}")
 
 
 class WorkflowError(Exception):
@@ -77,6 +81,36 @@ def detect_extensions(ws: Path) -> dict:
             "logged": (ws / "EXTENSIONS.md").is_file()}
 
 
+def resolve_effort(cfg: dict, section: str, effort: str | None) -> str:
+    effort = effort or get(cfg, f"{section}.effort", "medium")
+    if effort not in EFFORTS:
+        raise WorkflowError(f"effort must be one of {', '.join(EFFORTS)}, got {effort!r}")
+    return effort
+
+
+def clean_model_id(raw: str | None) -> str | None:
+    """The exact model ID a subagent reported (its `MODEL_ID: <id>` line), or None when it is
+    missing, `unknown` or malformed. Never guessed from the alias."""
+    if raw is None:
+        return None
+    text = raw.strip()
+    if text.upper().startswith("MODEL_ID:"):
+        text = text[len("MODEL_ID:"):].strip()
+    text = text.strip("`'\" ")
+    if text.lower() in ("", "unknown", "none", "null", "n/a") or not MODEL_ID_RE.fullmatch(text):
+        return None
+    return text
+
+
+def _set_model_id(layout: RunLayout, section: str, tech: str, model_id: str | None) -> None:
+    layout.update_run(lambda d: d.setdefault(section, {}).setdefault("model_ids", {}).__setitem__(tech, model_id))
+
+
+def model_ids(section: dict) -> list[str]:
+    """Distinct exact model IDs recorded for a run section (build or qa), sorted."""
+    return sorted({m for m in (section.get("model_ids") or {}).values() if m})
+
+
 def _layout(cfg: dict, run_id: str) -> RunLayout:
     layout = RunLayout(cfg, run_id)
     if not layout.run_json.is_file():
@@ -94,7 +128,7 @@ def _techs(layout: RunLayout, only: list[str] | None) -> list[str]:
 
 # ------------------------------------------------------------------------- build
 def init_run(cfg: dict, spec_arg: str, tech_args: list[str], model: str | None = None,
-             run_id: str | None = None) -> dict:
+             run_id: str | None = None, effort: str | None = None) -> dict:
     try:
         spec = load_spec(spec_arg)
     except (FileNotFoundError, ValueError) as e:
@@ -105,7 +139,8 @@ def init_run(cfg: dict, spec_arg: str, tech_args: list[str], model: str | None =
     ids = [t.id for t in techs]
     if len(set(ids)) != len(ids):
         raise WorkflowError(f"duplicate technologies: {ids}")
-    model = model or get(cfg, "build.model", "opus")
+    model = model or get(cfg, "build.model", "sonnet")
+    effort = resolve_effort(cfg, "build", effort)
     layout = RunLayout(cfg, run_id or new_run_id(spec.name))
     if layout.root.exists():
         raise WorkflowError(f"run already exists: {layout.root}")
@@ -116,7 +151,8 @@ def init_run(cfg: dict, spec_arg: str, tech_args: list[str], model: str | None =
     util.write_json(layout.run_json, {
         "schema_version": "2.0", "run_id": layout.run_id, "created_at": util.now_iso(),
         "spec": frozen.to_json(), "technologies": [t.to_json() for t in techs],
-        "build": {"model": model, "status": {t: "running" for t in ids}}, "qa": {}})
+        "build": {"model": model, "effort": effort, "status": {t: "running" for t in ids},
+                  "model_ids": {t: None for t in ids}}, "qa": {}})
     out = []
     for t in techs:
         ws = layout.workspace(t.id)
@@ -130,12 +166,13 @@ def init_run(cfg: dict, spec_arg: str, tech_args: list[str], model: str | None =
                                                "WORKSPACE": ws, "REPO": REPO_ROOT,
                                                "ENVIRONMENT": environment_notes()}), encoding="utf-8")
         out.append({"id": t.id, "label": t.label, "workspace": str(ws), "agent_prompt": agent_prompt(ws, brief)})
-    return {"run_id": layout.run_id, "builder_model": model, "max_parallel": int(get(cfg, "build.max_parallel", 5)),
+    return {"run_id": layout.run_id, "builder_model": model, "builder_effort": effort, "max_parallel": int(get(cfg, "build.max_parallel", 5)),
             "technologies": out}
 
 
 def record_build(cfg: dict, run_id: str, tech: str, status: str = "completed", tokens: int | None = None,
-                 tool_uses: int | None = None, duration_ms: int | None = None, model: str | None = None) -> dict:
+                 tool_uses: int | None = None, duration_ms: int | None = None, model: str | None = None,
+                 model_id: str | None = None) -> dict:
     layout = _layout(cfg, run_id)
     _techs(layout, [tech])
     if status not in AGENT_STATUSES:
@@ -148,9 +185,11 @@ def record_build(cfg: dict, run_id: str, tech: str, status: str = "completed", t
         final = "budget_exceeded"
     else:
         final = "succeeded" if status == "completed" and not problems else "failed"
+    run_build = layout.load_run().get("build", {})
+    exact = clean_model_id(model_id)
     build = {
         "technology": tech, "status": final, "agent_status": status,
-        "model": model or layout.load_run().get("build", {}).get("model"),
+        "model": model or run_build.get("model"), "model_id": exact, "effort": run_build.get("effort"),
         "workspace": str(ws), "recorded_at": util.now_iso(),
         "delivery_valid": not problems, "delivery_problems": problems,
         "totals": {"total_tokens": tokens, "tool_calls": tool_uses,
@@ -160,10 +199,41 @@ def record_build(cfg: dict, run_id: str, tech: str, status: str = "completed", t
     }
     util.write_json(layout.build_json(tech), build)
     layout.set_status("build", tech, final)
-    return {"technology": tech, "status": final, "delivery_valid": not problems, "delivery_problems": problems}
+    _set_model_id(layout, "build", tech, exact)
+    return {"technology": tech, "status": final, "model_id": exact, "delivery_valid": not problems,
+            "delivery_problems": problems}
 
 
 # ---------------------------------------------------------------------------- QA
+HIDDEN_NOTE = """## Implied requirements
+
+`harness/HIDDEN.md` lists requirements that the builder was never shown but that
+follow from `SPEC.md`. Grade them like written ones (shared tests tagged `implied`).
+Judge the build by what it does, never by whether it mentions them.
+
+"""
+OPEN_NOTE = """## This spec leaves the interface to the builder: you work in two turns
+
+The shared suites can't know this build's API, so they reach it through an adapter.
+
+**Turn 1, now: only the adapter.** Copy `harness/adapter_template.py` to
+`{qa}/adapter.py` and fill it in, following the rules at its top. Work from the
+build's README first, as a client developer would, and note every gap or
+contradiction for your API review. Check it with
+`bash harness/run_acceptance.sh subject "$(mktemp -d)"`: for each failure decide
+whether the adapter or the build is wrong, and fix only the adapter. Don't run the
+stress workload and don't start grading. End the turn with the single line `ADAPTER READY`.
+
+**Turn 2, when you are told the results are in:** the official results are in
+`harness_results/`, measured one build at a time. Now do everything under "What to
+do" below and finish as described there. Don't change `adapter.py` any more; if you
+find a mistake in it, say so in `QA_REPORT.md`.
+
+The API is part of what you grade: see "API design" in `RUBRIC.md`.
+
+"""
+
+
 def refresh_harness(layout) -> str:
     """Re-copy the QA-only harness/ of the run's spec from specs/ (to fix a harness bug after
     the builds). Refused when SPEC.md changed: the builders' input must stay identical."""
@@ -186,7 +256,7 @@ def refresh_harness(layout) -> str:
 
 
 def qa_prepare(cfg: dict, run_id: str, model: str | None = None, only: list[str] | None = None,
-               refresh: bool = False) -> dict:
+               refresh: bool = False, effort: str | None = None) -> dict:
     """Clean rebuild + shared harness for every technology (sequential, so perf numbers
     never compete), then seed each evaluator's WORKDIR and BRIEF. ``refresh`` first
     re-copies the QA-only harness from specs/ (see :func:`refresh_harness`)."""
@@ -194,11 +264,15 @@ def qa_prepare(cfg: dict, run_id: str, model: str | None = None, only: list[str]
     techs = _techs(layout, only)
     notes = [refresh_harness(layout)] if refresh else []
     run = layout.load_run()
-    model = model or get(cfg, "qa.model", "sonnet")
+    model = model or get(cfg, "qa.model", "opus")
+    effort = resolve_effort(cfg, "qa", effort)
     warnings = list(notes)
     if model == run.get("build", {}).get("model"):
         warnings.append("QA model equals the builder model: expect some self-preference bias")
-    layout.update_run(lambda d: d["qa"].update(model=model, started_at=util.now_iso()))
+    def start(d: dict) -> None:
+        d["qa"].update(model=model, effort=effort, started_at=util.now_iso())
+        d["qa"].setdefault("model_ids", {}).update({t: None for t in techs})
+    layout.update_run(start)
     rubric = _compare.load_rubric(cfg)
     names = {c["id"]: c for c in rubric["category"]}
     categories = "\n".join(f"- `{c}`: **{names[c]['name']}**. {names[c]['summary']}"
@@ -209,26 +283,74 @@ def qa_prepare(cfg: dict, run_id: str, model: str | None = None, only: list[str]
         layout.set_status("qa", tech, "harness")
         summary = _harness.run_harness(cfg, layout, tech, layout.spec_dir / "harness")
         qa = layout.qa_work(tech)
-        for stale in ("scorecard.json", "QA_REPORT.md", "evidence"):
+        for stale in ("scorecard.json", "QA_REPORT.md", "evidence", "adapter.py"):
             p = qa / stale
             shutil.rmtree(p) if p.is_dir() else p.unlink(missing_ok=True)
         shutil.copy2(layout.spec_dir / "SPEC.md", qa / "SPEC.md")
         shutil.copy2(RUBRIC_DIR / "RUBRIC.md", qa / "RUBRIC.md")
         util.write_json(qa / "build_metrics.json", util.read_json(layout.build_json(tech), {}))
         brief = qa / "BRIEF.md"
+        pending = _harness.is_open(layout.spec_dir / "harness") and _compare.harness_ok(summary)
+        notes_md = (HIDDEN_NOTE if (layout.spec_dir / "harness" / "HIDDEN.md").is_file() else "") \
+            + (OPEN_NOTE.replace("{qa}", str(qa)) if pending else "")
         brief.write_text(render("qa.md", {"TECH_LABEL": labels[tech], "WORKSPACE": qa, "CATEGORIES": categories,
+                                          "SPEC_NOTES": notes_md,
                                           "HARNESS_SUMMARY": _harness.summary_text(summary)}), encoding="utf-8")
-        layout.set_status("qa", tech, "evaluating")
+        layout.set_status("qa", tech, "needs_adapter" if pending else "evaluating")
         acc = summary["acceptance"]
         out.append({"id": tech, "clean_rebuild": _compare.harness_ok(summary),
-                    "acceptance": f"{acc.get('passed', 0)}/{acc.get('total', 0)}",
+                    "needs_adapter": pending,
+                    "acceptance": None if pending else f"{acc.get('passed', 0)}/{acc.get('total', 0)}",
                     "agent_prompt": agent_prompt(qa, brief)})
-    return {"run_id": run_id, "qa_model": model, "max_parallel": int(get(cfg, "qa.max_parallel", 3)),
+    return {"run_id": run_id, "qa_model": model, "qa_effort": effort, "max_parallel": int(get(cfg, "qa.max_parallel", 3)),
             "warnings": warnings, "technologies": out}
 
 
+def qa_harness(cfg: dict, run_id: str, only: list[str] | None = None) -> dict:
+    """For a spec with an open interface: the shared suites through each evaluator's adapter.py,
+    sequentially. Returns the message that starts each evaluator's second turn."""
+    layout = _layout(cfg, run_id)
+    techs = _techs(layout, only)
+    src = layout.spec_dir / "harness"
+    if not _harness.is_open(src):
+        raise WorkflowError("this spec has a fixed interface: qa-prepare already ran the shared suites")
+    out = []
+    for tech in techs:
+        qa = layout.qa_work(tech)
+        before = util.read_json(qa / "harness_results" / "summary.json")
+        if before is None:
+            raise WorkflowError(f"{tech}: run qa-prepare first")
+        if not _compare.harness_ok(before):
+            continue        # nothing to run; its evaluator grades in one turn
+        problem = _adapter_problem(qa / "adapter.py")
+        if problem:
+            out.append({"id": tech, "ok": False, "message": f"{qa / 'adapter.py'}: {problem}\nFix only the "
+                        "adapter, check it as your brief says and end with `ADAPTER READY`."})
+            continue
+        layout.set_status("qa", tech, "harness")
+        summary = _harness.run_adapted(cfg, layout, tech, src)
+        layout.set_status("qa", tech, "evaluating")
+        acc = summary["acceptance"]
+        out.append({"id": tech, "ok": True, "acceptance": f"{acc.get('passed', 0)}/{acc.get('total', 0)}",
+                    "message": "The official results are in harness_results/:\n"
+                               f"{_harness.summary_text(summary)}\nThis is turn 2: grade the build as your brief says."})
+    return {"run_id": run_id, "technologies": out}
+
+
+def _adapter_problem(path: Path) -> str | None:
+    if not path.is_file():
+        return "missing"
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except (SyntaxError, ValueError) as e:
+        return f"not valid Python: {e}"
+    if not any(isinstance(n, ast.ClassDef) and n.name == "Adapter" for n in tree.body):
+        return "defines no class `Adapter`"
+    return None
+
+
 def qa_record(cfg: dict, run_id: str, tech: str, status: str = "completed", tokens: int | None = None,
-              tool_uses: int | None = None, duration_ms: int | None = None) -> dict:
+              tool_uses: int | None = None, duration_ms: int | None = None, model_id: str | None = None) -> dict:
     layout = _layout(cfg, run_id)
     _techs(layout, [tech])
     qa, out = layout.qa_work(tech), layout.qa_out(tech)
@@ -243,13 +365,17 @@ def qa_record(cfg: dict, run_id: str, tech: str, status: str = "completed", toke
     if (qa / "evidence").is_dir():
         shutil.rmtree(out / "evidence", ignore_errors=True)
         util.copy_tree(qa / "evidence", out / "evidence")
+    run_qa = layout.load_run().get("qa", {})
+    exact = clean_model_id(model_id)
     util.write_json(out / "qa.json", {
-        "technology": tech, "model": layout.load_run().get("qa", {}).get("model"), "agent_status": status,
+        "technology": tech, "model": run_qa.get("model"), "model_id": exact, "effort": run_qa.get("effort"),
+        "agent_status": status,
         "totals": {"total_tokens": tokens, "tool_calls": tool_uses,
                    "wall_clock_s": round(duration_ms / 1000, 1) if duration_ms else None},
         "scorecard_valid": not errors, "scorecard_errors": errors, "recorded_at": util.now_iso()})
     layout.set_status("qa", tech, "succeeded" if not errors else "invalid_scorecard")
-    result = {"technology": tech, "ok": not errors, "errors": errors}
+    _set_model_id(layout, "qa", tech, exact)
+    result = {"technology": tech, "ok": not errors, "errors": errors, "model_id": exact}
     if errors:
         result["repair_message"] = (
             f"Your {qa / 'scorecard.json'} is not valid:\n" + "\n".join(f"- {e}" for e in errors)
@@ -268,8 +394,11 @@ def finalize(cfg: dict, run_id: str) -> dict:
             d["scorecard"] = None
     results = _compare.compute(rubric, data)
     run = layout.load_run()
+    b, q = run.get("build", {}), run.get("qa", {})
     results = {"run_id": run_id, "spec": run["spec"]["name"],
-               "builder_model": run.get("build", {}).get("model"), "qa_model": run.get("qa", {}).get("model"),
+               "builder_model": b.get("model"), "builder_effort": b.get("effort"),
+               "builder_model_ids": b.get("model_ids") or {},
+               "qa_model": q.get("model"), "qa_effort": q.get("effort"), "qa_model_ids": q.get("model_ids") or {},
                "computed_at": util.now_iso(), **results}
     util.write_json(layout.results_json, results)
     chart_files = _report.write(layout, results, {t: d["scorecard"] for t, d in data.items()})
@@ -292,9 +421,12 @@ def status(cfg: dict, run_id: str) -> dict:
         rows.append({"technology": t, "build": run["build"].get("status", {}).get(t),
                      "delivery_valid": b.get("delivery_valid"), "tokens": (b.get("totals") or {}).get("total_tokens"),
                      "acceptance": f"{acc.get('passed')}/{acc.get('total')}" if acc.get("total") else None,
-                     "qa": run.get("qa", {}).get("status", {}).get(t)})
+                     "qa": run.get("qa", {}).get("status", {}).get(t),
+                     "builder_model_id": (run["build"].get("model_ids") or {}).get(t),
+                     "qa_model_id": (run.get("qa", {}).get("model_ids") or {}).get(t)})
     return {"run_id": run_id, "spec": run["spec"]["name"], "builder_model": run["build"].get("model"),
-            "qa_model": run.get("qa", {}).get("model"), "technologies": rows,
+            "builder_effort": run["build"].get("effort"), "qa_model": run.get("qa", {}).get("model"),
+            "qa_effort": run.get("qa", {}).get("effort"), "technologies": rows,
             "report": str(layout.report_html) if layout.report_html.exists() else None}
 
 

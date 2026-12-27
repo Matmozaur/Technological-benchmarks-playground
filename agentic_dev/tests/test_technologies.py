@@ -103,6 +103,15 @@ class TechnologiesTest(unittest.TestCase):
             self.assertIsInstance(t, Technology)
             self.assertEqual(t.id, f.stem)
             self.assertTrue(t.label and t.hints and t.check, f.name)
+            self.assertIsInstance(t.build_cache, tuple, f.name)
+
+    def test_build_cache_must_be_a_list_of_strings(self) -> None:
+        f = self.dir / "zig.toml"
+        f.write_text('label = "Zig"\nbuild_cache = ["zig-cache", ".zig-cache"]\n')
+        self.assertEqual(technologies.load_profile(f).build_cache, ("zig-cache", ".zig-cache"))
+        f.write_text('label = "Zig"\nbuild_cache = "zig-cache"\n')
+        with self.assertRaises(ValueError):
+            technologies.load_profile(f)
 
 
 if __name__ == "__main__":

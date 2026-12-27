@@ -6,11 +6,13 @@ runs_dir = "runs"          # measured outputs, written only by the helper (gitig
 work_dir = "work"          # where the subagents work (gitignored)
 
 [build]
-model = "opus"             # default builder model: sonnet | opus | haiku | fable
+model = "sonnet"           # default builder model: sonnet | opus | haiku | fable
+effort = "medium"          # reasoning effort of the builders: low | medium | high | xhigh | max
 max_parallel = 5           # builders running at once
 
 [qa]
-model = "sonnet"           # default QA model, ideally different from the builder model
+model = "opus"             # default QA model, ideally different from the builder model
+effort = "medium"          # reasoning effort of the evaluators: low | medium | high | xhigh | max
 max_parallel = 3           # evaluators running at once
 
 [harness]                  # the clean rebuild and the shared suites (no model)

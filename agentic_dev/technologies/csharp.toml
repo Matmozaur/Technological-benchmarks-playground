@@ -5,3 +5,5 @@ Implement it in C#. The .NET 10 SDK (dotnet) is on PATH. Third-party packages fr
 NuGet are allowed.
 """
 check = "dotnet --version"
+# Build caches and intermediates, left out of the program size (globs relative to the delivery).
+build_cache = ["**/obj"]

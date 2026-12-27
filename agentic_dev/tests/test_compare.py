@@ -1,5 +1,5 @@
 """compare.py (results.json), charts.py, report.py and scorecard.py: every metric
-compared on its own, no weights, no overall score, no ranking."""
+compared on its own, plus the weighted QA score; no overall ranking."""
 from __future__ import annotations
 
 import copy
@@ -23,8 +23,9 @@ def card(tech, score=7.0, issues=()):
             "issues": list(issues)}
 
 
-def harness(build_ok=True, passed=40, total=50):
+def harness(build_ok=True, passed=40, total=50, size_mb=None):
     return {"build": {"ran": True, "exit_code": 0 if build_ok else 1, "timed_out": False},
+            **({"program_size": {"mb": size_mb}} if size_mb is not None else {}),
             "tests": {"ran": build_ok, "exit_code": 0 if build_ok else None, "timed_out": False},
             "acceptance": {"ran": build_ok, "passed": passed if build_ok else 0, "total": total if build_ok else 0}}
 
@@ -48,10 +49,10 @@ def build(tokens, valid=True):
 
 def data():
     return {
-        "python": {"build": build(200_000), "harness": harness(True, 45, 50), "perf": perf(2.0, 50),
+        "python": {"build": build(200_000), "harness": harness(True, 45, 50, 40.0), "perf": perf(2.0, 50),
                    "acceptance": acceptance({"functional": ["passed"] * 3, "invalid_input": ["passed", "failed"]}),
                    "scorecard": card("python", 6, [{"severity": "major", "category": "robustness", "title": "t", "evidence": "e"}])},
-        "go": {"build": build(100_000), "harness": harness(True, 50, 50), "perf": perf(1.0, 25),
+        "go": {"build": build(100_000), "harness": harness(True, 50, 50, 10.0), "perf": perf(1.0, 25),
                "acceptance": acceptance({"functional": ["passed"] * 3, "invalid_input": ["passed", "passed"]}),
                "scorecard": card("go", 8)},
         "rust": {"build": build(50_000, valid=False), "harness": harness(False), "perf": None, "acceptance": None,
@@ -64,14 +65,29 @@ def by_id(results):
 
 
 class RubricTest(unittest.TestCase):
-    def test_four_qa_criteria_and_no_weights(self) -> None:
+    def test_four_qa_criteria_with_weights(self) -> None:
         self.assertEqual(scorecard.qa_categories(RUBRIC), QA_CATS)
-        for c in RUBRIC["category"]:
-            self.assertFalse({"weight", "measured"} & set(c), c)
+        w = compare.qa_weights(RUBRIC)
+        self.assertEqual(w, {"correctness": 0.40, "robustness": 0.25, "performance": 0.15, "design": 0.20})
+        self.assertAlmostEqual(sum(w.values()), 1.0)
 
 
 class CompareTest(unittest.TestCase):
-    def test_no_weights_no_overall_no_ranking(self) -> None:
+    def test_qa_score_is_the_weighted_mean(self) -> None:
+        c = card("go")
+        for cid, v in {"correctness": 10, "robustness": 6, "performance": 2, "design": 5}.items():
+            c["scores"][cid]["score"] = v
+        self.assertEqual(compare.qa_score(RUBRIC, c), 6.8)          # 4 + 1.5 + 0.3 + 1.0
+        c["scores"].pop("performance")                               # renormalize over 0.85
+        self.assertEqual(compare.qa_score(RUBRIC, c), round(6.5 / 0.85, 2))
+        self.assertIsNone(compare.qa_score(RUBRIC, {"scores": {}}))
+        self.assertIsNone(compare.qa_score(RUBRIC, None))
+        m = by_id(compare.compute(RUBRIC, data()))["qa_score"]
+        self.assertEqual(m["values"], {"python": 6.0, "go": 8.0, "rust": 1.0})
+        self.assertEqual((m["group"], m["better"], m["best"]), ("QA evaluation", "higher", ["go"]))
+        self.assertIn("correctness 40%", m["description"])
+
+    def test_no_overall_score_or_ranking(self) -> None:
         r = compare.compute(RUBRIC, data())
         self.assertFalse({"ranking", "overall", "weights"} & set(r))
         self.assertEqual(r["technologies"], ["python", "go", "rust"])
@@ -114,7 +130,11 @@ class ChartsTest(unittest.TestCase):
         run = {"run_id": "r1", "spec": {"name": "log-analyzer"},
                "technologies": [{"id": "python", "label": "Python 3.12"}, {"id": "go", "label": "Go"}, {"id": "rust"}]}
         svgs = report.build_charts(r, run)
-        self.assertEqual(set(svgs), {"correctness", "qa", "agent", "performance", "cost_vs_correctness"})
+        self.assertEqual(set(svgs), {"correctness", "qa", "agent", "performance", "cost_vs_correctness",
+                                     "cost_vs_qa", "time_vs_correctness", "time_vs_qa"})
+        self.assertIn("Builder time", svgs["time_vs_qa"])
+        self.assertIn("QA score (weighted)", svgs["cost_vs_qa"])
+        self.assertIn("QA score (weighted)", svgs["qa"])                # a bar panel too
         for name, svg in svgs.items():
             with self.subTest(name):
                 root = ET.fromstring(svg)
@@ -143,22 +163,38 @@ class ChartsTest(unittest.TestCase):
             cfg = load_config(overrides=[f'paths.runs_dir="{tmp}"'])
             layout = RunLayout(cfg, "r1")
             layout.root.mkdir(parents=True)
-            util.write_json(layout.run_json, {"run_id": "r1", "spec": {"name": "log-analyzer"},
+            layout.spec_dir.mkdir()
+            (layout.spec_dir / "SPEC.md").write_text("# log-analyzer — access-log summary tool\n\nReads access\n"
+                                                     "logs.\n\nSecond paragraph.\n\n## Interface\n\n- **kind**: `cli`\n")
+            util.write_json(layout.run_json, {"run_id": "r1", "spec": {"name": "log-analyzer", "requirements": [
+                                                  {"id": "FR-1", "priority": "MUST", "text": "count lines"}]},
                                               "build": {"model": "opus"}, "qa": {"model": "sonnet"},
                                               "technologies": [{"id": "python", "label": "Python 3.12"},
                                                                {"id": "go", "label": "Go"}, {"id": "rust"}]})
             d = data()
             r = compare.compute(RUBRIC, d)
             files = report.write(layout, r, {t: d[t]["scorecard"] for t in d})
-            self.assertEqual(len(files), 5)
+            self.assertEqual(len(files), 8)
             md = layout.report_md.read_text()
             self.assertIn("![Correctness: shared acceptance tests](charts/correctness.svg)", md)
             self.assertIn("| Shared acceptance tests passed | ↑ higher | 90% (45/50) | **100% (50/50)** | 0% (0/50) |", md)
             self.assertIn("| Builder tokens | ↓ lower | 200K ×4 | 100K ×2 | **50K** |", md)
             self.assertNotIn("Overall", md)
+            self.assertIn("## Task\n\n**log-analyzer — access-log summary tool**\n\nReads access logs.\n", md)
+            self.assertNotIn("Interface", md)
+            self.assertIn("| QA score (weighted) | ↑ higher | 6 | **8** | 1 |", md)
+            self.assertIn("![Time against QA score](charts/time_vs_qa.svg)", md)
+            self.assertIn("| Technology | Shared acceptance tests passed | QA score (weighted) | Builder tokens | Builder time |", md)
             html = layout.report_html.read_text()
             self.assertIn("<svg", html)
+            self.assertIn("<p>Second paragraph.</p>", html)
+            self.assertIn("<details><summary>All 1 requirements</summary><ul><li><b>FR-1</b> (MUST) count lines</li>", html)
+            self.assertIn('<h2 id="cost_vs_qa">Cost against QA score</h2>', html)
             self.assertIn('<td class="best">100% (50/50)</td>', html)
+            self.assertIn("| program_size_mb | ↓ lower | 40 MB ×4 | **10 MB** | – |", md)
+            self.assertIn("## What the metrics mean", md)
+            self.assertIn("- **Builder tokens**: tokens of the builder subagent", md)
+            self.assertIn('<span class="desc">non-blank lines of source', html)
             self.assertIn("**major** (robustness): t", md)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)

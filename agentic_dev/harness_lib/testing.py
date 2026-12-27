@@ -37,7 +37,7 @@ __all__ = ["test", "skip", "SkipTest", "Context", "TestCase", "run_tests", "disc
            "SCHEMA_VERSION", "VALID_TAGS"]
 
 SCHEMA_VERSION = "1.0"
-VALID_TAGS = ("functional", "edge_case", "invalid_input", "robustness", "concurrency", "security")
+VALID_TAGS = ("functional", "edge_case", "invalid_input", "robustness", "concurrency", "security", "implied")
 MESSAGE_LIMIT = 2000
 DEFAULT_TIMEOUT = 60.0
 

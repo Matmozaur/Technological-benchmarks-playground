@@ -5,3 +5,6 @@ Implement it in Java. OpenJDK 21 (java, javac) is on PATH; Maven (mvn) and Gradl
 (gradle) are available. Third-party libraries from Maven Central are allowed.
 """
 check = "java -version && javac -version && mvn --version && gradle --version"
+# Build caches and intermediates, left out of the program size (globs relative to the delivery).
+build_cache = ["**/.gradle", "**/build/tmp", "**/target/maven-status", "**/target/maven-archiver",
+               "**/target/test-classes", "**/target/surefire-reports"]

@@ -5,3 +5,6 @@ Implement it in Rust. The stable toolchain (rustc, cargo, clippy, rustfmt) is on
 PATH via rustup. Third-party crates from crates.io are allowed.
 """
 check = "rustc --version && cargo --version && cargo clippy --version && rustfmt --version"
+# Build caches and intermediates, left out of the program size (globs relative to the delivery).
+build_cache = ["target/*/build", "target/*/deps", "target/*/incremental", "target/*/.fingerprint",
+               "target/*/examples", "target/debug", "target/*/*.d"]

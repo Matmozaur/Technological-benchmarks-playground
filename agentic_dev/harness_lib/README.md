@@ -113,7 +113,8 @@ def _(ctx):
 ```
 
 * `requirements`: spec requirement IDs the test verifies (a string is accepted).
-* `tags` ⊆ `functional, edge_case, invalid_input, robustness, concurrency, security`.
+* `tags` ⊆ `functional, edge_case, invalid_input, robustness, concurrency, security, implied`
+  (`implied`: the test covers a requirement from the harness's `HIDDEN.md`).
 * Outcomes: return → `passed`; `AssertionError` → `failed` (message = assertion text,
   or the failing source line for a bare `assert`); `skip(reason)` → `skipped`; any
   other exception → `errored` (exception + traceback tail); exceeding `timeout` →
@@ -180,13 +181,20 @@ All raise `AssertionError` with exit code, clipped stdout/stderr and, for text, 
   fast but wrong run), and once `budget_s` seconds were spent. Path stdin is
   re-opened for every run.
 * `http_load(srv, method, path, concurrency=4, duration_s=5, json=None, body=None,
-  headers=None, timeout=10, ok_status=None, max_requests=None)` — closed-loop load
-  with one keep-alive connection per thread (TCP_NODELAY). `path`/`json`/`body` may be
-  callables of the request index. Errors = no response or status not in `ok_status`
-  (default 200–399). → `{"requests", "errors", "rps", "p50_ms", "p95_ms", "p99_ms",
-  "max_ms", "mean_ms", "duration_s", "concurrency", "status_counts", "error_samples"}`
-  (latencies and rps of successful requests). A Python client tops out at a few
-  thousand req/s: compare subjects relatively, never against absolute targets.
+  headers=None, timeout=10, ok_status=None, max_requests=None, rate=None, request=None)` — HTTP load
+  with one keep-alive connection per thread (TCP_NODELAY). Closed loop by default
+  (back-to-back requests: measures throughput, a faster server gets more load).
+  With `rate` (requests/s over all threads) it is open loop: request `i` is due at
+  `start + i/rate` and its latency counts from that due time, so every subject gets
+  the same load and queueing is not hidden. **Compare latencies only from a
+  fixed-rate load**; a closed-loop p99 rewards a slow server, which gets less load.
+  `path`/`json`/`body` may be callables of the request index; `request=f(i) → (method,
+  path, json, headers)` replaces them all when even the method varies. Errors = no response
+  or status not in `ok_status` (default 200–399). → `{"requests", "errors", "rps",
+  "p50_ms", "p95_ms", "p99_ms", "max_ms", "mean_ms", "duration_s", "concurrency",
+  "rate", "status_counts", "error_samples"}` (latencies and rps of successful
+  requests). A Python client tops out at a few thousand req/s: compare subjects
+  relatively, never against absolute targets, and keep `rate` well below that.
 * Input generators (deterministic, streaming, disk speed):
   * `generate_text(path, size_bytes, vocab_size=50000, seed=0, *, zipf_s=1.0,
     mixed_case=True, ...)` → `{"path", "bytes", "words", "unique_words", "counts"}`

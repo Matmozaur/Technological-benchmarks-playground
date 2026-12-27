@@ -62,9 +62,24 @@ harness/
   inputs with a seed and compute the expected output while generating; scale
   every size with `p.scale`; each workload should take at most a minute for a
   slow but reasonable implementation. Use kinds `performance` (wall time) and
-  `resource` (peak RSS, memory growth, start-up).
+  `resource` (peak RSS, memory growth, start-up). Start every metric's
+  description with what it is in plain words ("read latency: 99th percentile
+  of ..."): the report prints it. Program size is measured by the helper for
+  every spec, so don't add it.
+- **HTTP latency only at a fixed rate**: `perf.http_load(..., rate=N)` (open
+  loop, same load for every build; pick N well below what a slow but reasonable
+  build sustains). A back-to-back (closed-loop) load is for throughput only: its
+  p99 rewards a slower server, which gets fewer requests and a shorter queue.
 - Look at `specs/log-analyzer/harness/` for working patterns, and at
   `agentic_dev/harness_lib/README.md` for the API.
+
+**Open interface and implied requirements** (optional; model: `specs/meeting-rooms/`).
+To let builders design the API, keep only how the program is started in `## Interface` and add
+`harness/adapter_template.py`: each QA evaluator fills in an adapter for its build, the helper then runs
+the shared suites through it, and API design counts in the design score. To test common sense, write the
+spec like a ticket and list in `harness/HIDDEN.md` what a careful reader must conclude from it:
+`- **HR-1** (MUST) text. [what in SPEC.md implies it]`, tests tagged `implied`. If you can't name what
+implies a line, it is unfair: drop it or put it in SPEC.md.
 
 ## 3. Prove it (free, from the repo root)
 
@@ -72,7 +87,7 @@ harness/
 python3 .claude/skills/bench-new-spec/scripts/lint_spec.py agentic_dev/specs/<name>
 # a quick reference implementation in /tmp/<name>-ref (README.md + scripts/build.sh, test.sh, run.sh):
 python3 .claude/skills/bench-new-spec/scripts/harness_selfcheck.py agentic_dev/specs/<name>/harness \
-    --spec agentic_dev/specs/<name>/SPEC.md --subject /tmp/<name>-ref
+    --spec agentic_dev/specs/<name>/SPEC.md --subject /tmp/<name>-ref   # open interface: also --adapter <file>
 ```
 
 The self-check runs a do-nothing subject (everything must fail fast) and your

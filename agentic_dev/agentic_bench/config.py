@@ -22,8 +22,8 @@ REPO_ROOT = AGENTIC_DEV.parent
 
 DEFAULTS: dict[str, Any] = {
     "paths": {"runs_dir": "runs", "work_dir": "work"},
-    "build": {"model": "opus", "max_parallel": 5},
-    "qa": {"model": "sonnet", "max_parallel": 3},
+    "build": {"model": "sonnet", "effort": "medium", "max_parallel": 5},
+    "qa": {"model": "opus", "effort": "medium", "max_parallel": 3},
     "harness": {"build_timeout_minutes": 20, "test_timeout_minutes": 15,
                 "acceptance_timeout_minutes": 20, "perf_timeout_minutes": 20, "perf_scale": 1.0},
     "report": {"rubric": "rubric/rubric.toml"},

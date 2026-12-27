@@ -3,9 +3,9 @@
 The QA evaluator scores four criteria from 0 to 10: correctness, robustness,
 performance, and design & code quality. These scores are reported next to the
 measured metrics (shared acceptance tests, the stress workload, builder tokens,
-tool calls and time). Nothing is weighted, blended or combined into an overall
-score, and there is no ranking. The report compares each metric across
-technologies on its own.
+tool calls and time). The report compares each metric across technologies on
+its own. Score each criterion on its own anchors below, independently of the
+others.
 
 ## Anchors for the QA evaluator
 
@@ -34,6 +34,15 @@ Score from evidence you reproduced. Use the whole scale; half points are fine.
 - **7**: sound structure with some rough spots: duplication, weak naming, thin tests.
 - **4**: tangled or monolithic; hard to change; few or broken tests.
 - **1**: unmaintainable; no tests.
+
+**API design.** When `SPEC.md` leaves the interface to the builder, the API is half of
+this criterion: score API and code separately on this scale, take the mean, and give
+both numbers in the justification. Judge the API as a client developer who has only
+the README, not by how close it is to the design you would have picked:
+- **10**: everything the spec asks for is easy to do from the docs alone; names, shapes, methods and status codes are predictable and consistent; errors tell a program what went wrong and whether to retry; safe retries and large result sets are thought through.
+- **7**: usable without the code; some inconsistencies, undocumented cases or awkward calls.
+- **4**: clients must guess or read the code; errors are hard to tell apart; something the spec asks for takes a workaround.
+- **1**: undocumented, or something the spec asks for can't be done.
 
 ## Issues
 

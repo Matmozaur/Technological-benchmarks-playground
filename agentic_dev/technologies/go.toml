@@ -4,3 +4,6 @@ hints = """
 Implement it in Go. Go 1.27 is on PATH as go. Third-party modules are allowed.
 """
 check = "go version"
+# Build caches and intermediates, left out of the program size (globs relative to the delivery).
+# Go keeps its build and module caches outside the delivery.
+build_cache = []

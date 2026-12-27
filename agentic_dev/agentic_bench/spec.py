@@ -32,6 +32,7 @@ class Spec:
     harness: Path | None
     kind: str | None
     requirements: list[Requirement] = field(default_factory=list)
+    hidden: list[Requirement] = field(default_factory=list)    # harness/HIDDEN.md: implied, QA only
 
     def requirement_ids(self) -> list[str]:
         return [r.id for r in self.requirements]
@@ -42,6 +43,7 @@ class Spec:
             "source": str(self.dir),
             "kind": self.kind,
             "requirements": [asdict(r) for r in self.requirements],
+            "hidden_requirements": [asdict(r) for r in self.hidden],
         }
 
 
@@ -67,6 +69,22 @@ def parse_requirements(markdown: str) -> list[Requirement]:
 def parse_kind(markdown: str) -> str | None:
     m = KIND_RE.search(markdown)
     return m.group("kind").lower() if m else None
+
+
+def describe(markdown: str) -> dict:
+    """The spec's task description for the report: `title` (the H1 line, without the
+    leading `#`) and `overview` (the paragraphs between the H1 and the first `##`)."""
+    title, overview, seen_h1 = "", [], False
+    for line in markdown.splitlines():
+        if line.startswith("# ") and not seen_h1:
+            title, seen_h1 = line[2:].strip(), True
+            continue
+        if line.startswith("## "):
+            break
+        if seen_h1 or not line.startswith("#"):
+            overview.append(line)
+    paras = [" ".join(x.strip() for x in p.splitlines()).strip() for p in "\n".join(overview).split("\n\n")]
+    return {"title": title, "overview": [p for p in paras if p]}
 
 
 def resolve_spec_dir(arg: str | Path) -> Path:
@@ -96,6 +114,12 @@ def load_spec(arg: str | Path) -> Spec:
         raise ValueError(f"{d}: a spec must ship harness/run_acceptance.sh and harness/run_perf.sh "
                          "(see specs/README.md)")
 
+    hidden_md = d / "harness" / "HIDDEN.md"
+    hidden = parse_requirements(hidden_md.read_text(encoding="utf-8")) if hidden_md.is_file() else []
+    clash = {r.id for r in hidden} & {r.id for r in reqs}
+    if clash:
+        raise ValueError(f"{hidden_md}: ids already used in SPEC.md: {', '.join(sorted(clash))}")
+
     def opt(name: str) -> Path | None:
         p = d / name
         return p if p.exists() else None
@@ -108,6 +132,7 @@ def load_spec(arg: str | Path) -> Spec:
         harness=opt("harness"),
         kind=parse_kind(text),
         requirements=reqs,
+        hidden=hidden,
     )
 
 

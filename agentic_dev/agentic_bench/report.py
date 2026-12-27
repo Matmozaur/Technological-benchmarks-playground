@@ -1,11 +1,13 @@
 """Render the run report from results.json: report.md (tables + chart images),
-report.html (self-contained, inline charts) and charts/*.svg. No weights, no
-overall score, no ranking: every metric is shown and compared on its own."""
+report.html (self-contained, inline charts) and charts/*.svg. Every metric is
+shown and compared on its own; the one composite is the weighted QA score
+(weights in rubric.toml). No overall ranking."""
 from __future__ import annotations
 
 from html import escape
 
 from . import charts, util
+from .spec import describe
 
 # chart file -> (heading, which metrics, columns)
 CHARTS = [
@@ -15,6 +17,14 @@ CHARTS = [
     ("agent", "Builder agent: cost and size", lambda m: m["group"] == "Builder agent", 2),
     ("performance", "Performance on the shared stress workload", lambda m: m["group"] == "Performance", 2),
 ]
+# chart file -> (heading, x metric, y metric): quality against cost (builder tokens) and time (builder minutes)
+SCATTERS = [
+    ("cost_vs_correctness", "Cost against correctness", "tokens", "acceptance_pass_rate"),
+    ("cost_vs_qa", "Cost against QA score", "tokens", "qa_score"),
+    ("time_vs_correctness", "Time against correctness", "minutes", "acceptance_pass_rate"),
+    ("time_vs_qa", "Time against QA score", "minutes", "qa_score"),
+]
+ORDER = ["correctness", "qa", "agent"] + [s[0] for s in SCATTERS] + ["performance"]
 
 
 def _labels(run: dict) -> dict[str, str]:
@@ -45,35 +55,90 @@ def build_charts(results: dict, run: dict) -> dict[str, str]:
         if svg:
             out[name] = svg
     by_id = {m["id"]: m for m in results["metrics"]}
-    if "tokens" in by_id and "acceptance_pass_rate" in by_id:
-        svg = charts.scatter(by_id["tokens"], by_id["acceptance_pass_rate"], techs, labels,
-                             "Cost against correctness")
-        if svg:
-            out["cost_vs_correctness"] = svg
+    for name, head, x, y in SCATTERS:
+        if x in by_id and y in by_id:
+            svg = charts.scatter(by_id[x], by_id[y], techs, labels, head)
+            if svg:
+                out[name] = svg
     return out
 
 
 def _headings() -> dict[str, str]:
     h = {name: head for name, head, _, _ in CHARTS}
-    h["cost_vs_correctness"] = "Cost against correctness"
+    h.update({name: head for name, head, _, _ in SCATTERS})
     return h
 
 
-def render_md(run: dict, results: dict, cards: dict, chart_files: dict[str, str]) -> str:
+def _task(run: dict, spec_md: str | None) -> dict:
+    """{"title", "overview": [paragraphs], "requirements": [...]} of the run's spec."""
+    d = describe(spec_md) if spec_md else {"title": "", "overview": []}
+    spec = run.get("spec") or {}
+    d["requirements"] = [r for r in spec.get("requirements") or [] if isinstance(r, dict)]
+    d["hidden"] = [r for r in spec.get("hidden_requirements") or [] if isinstance(r, dict)]
+    return d
+
+
+def _tradeoffs_md(results: dict, techs: list[str], labels: dict[str, str]) -> list[str]:
+    """Quality against cost and time, one row per technology (the scatters as a table)."""
+    by_id = {m["id"]: m for m in results["metrics"]}
+    cols = [i for i in ("acceptance_pass_rate", "qa_score", "tokens", "minutes") if i in by_id]
+    if not cols:
+        return []
+    out = ["| Technology | " + " | ".join(by_id[i]["name"] for i in cols) + " |",
+           "|---|" + "---:|" * len(cols)]
+    for t in techs:
+        cells = []
+        for i in cols:
+            text, best = _cell(by_id[i], t)
+            cells.append(f"**{text}**" if best else text)
+        out.append(f"| {labels.get(t, t)} | " + " | ".join(cells) + " |")
+    return out + [""]
+
+
+def _agent_models(run: dict) -> list[tuple[str, str, str, str]]:
+    """[(role, model alias, exact model IDs as the subagents reported them, effort)] for the header."""
+    out = []
+    for role, key in (("Builder", "build"), ("QA", "qa")):
+        sec = run.get(key) or {}
+        reported = sec.get("model_ids") or {}
+        ids = sorted({m for m in reported.values() if m})
+        missing = sum(1 for m in reported.values() if not m)
+        text = ", ".join(ids) if ids else "model ID not reported"
+        if ids and missing:
+            text += f" (not reported by {missing})"
+        out.append((role, str(sec.get("model", "?")), text, str(sec.get("effort") or "?")))
+    return out
+
+
+def render_md(run: dict, results: dict, cards: dict, chart_files: dict[str, str],
+              task: dict | None = None) -> str:
     techs, labels = results["technologies"], _labels(run)
+    models = " · ".join(f"{role} model: **{alias}** (`{ids}`), effort **{effort}**"
+                        for role, alias, ids, effort in _agent_models(run))
     out = [f"# {run['spec']['name']}: {run['run_id']}", "",
-           f"Builder model: **{run.get('build', {}).get('model', '?')}** · "
-           f"QA model: **{run.get('qa', {}).get('model', '?')}** · "
-           f"technologies: {', '.join(labels.get(t, t) for t in techs)}", "",
-           "Every metric is compared on its own: no weights, no overall score, no ranking. "
+           f"{models} · technologies: {', '.join(labels.get(t, t) for t in techs)}", "",
+           "Every metric is compared on its own; the one composite is the **QA score**, the weighted "
+           "mean of the QA criteria (weights in `rubric/rubric.toml`). There is no overall ranking. "
            "**Bold** marks the best value; `×N` is how many times worse than the best.", ""]
+    task = task or {}
+    if task.get("title") or task.get("overview"):
+        out += ["## Task", "", f"**{task.get('title') or run['spec']['name']}**", ""]
+        out += [p + "\n" for p in task.get("overview") or []]
+        if task.get("requirements"):
+            out += [f"{len(task['requirements'])} requirements; full text in `spec/SPEC.md`.", ""]
+        if task.get("hidden"):
+            out += [f"{len(task['hidden'])} implied requirements, not shown to the builders (tests tagged "
+                    "`implied`): `spec/harness/HIDDEN.md`.", ""]
     heads = _headings()
-    order = ["correctness", "qa", "agent", "cost_vs_correctness", "performance"]
+    order = ORDER
     if chart_files:
         out += ["## Charts", ""]
         for name in order:
             if name in chart_files:
                 out += [f"### {heads[name]}", "", f"![{heads[name]}]({chart_files[name]})", ""]
+    tradeoffs = _tradeoffs_md(results, techs, labels)
+    if tradeoffs:
+        out += ["## Quality against cost and time", ""] + tradeoffs
     out += ["## All metrics", "",
             "| Metric | Better | " + " | ".join(labels.get(t, t) for t in techs) + " |",
             "|---|---|" + "---:|" * len(techs)]
@@ -88,6 +153,12 @@ def render_md(run: dict, results: dict, cards: dict, chart_files: dict[str, str]
                 text, best = _cell(m, t)
                 cells.append(f"**{text}**" if best else text)
             out.append(f"| {m['name']} | {_better(m)} | " + " | ".join(cells) + " |")
+    out += ["", "## What the metrics mean", ""]
+    for group in results["groups"]:
+        ms = [m for m in results["metrics"] if m["group"] == group and m.get("description")]
+        if ms:
+            out += [f"**{group}**", ""] + [f"- **{m['name']}**: {m['description'].rstrip('.')}."
+                                           for m in ms] + [""]
     out += ["", "## QA findings", ""]
     order_sev = {"critical": 0, "major": 1, "minor": 2}
     for t in techs:
@@ -123,24 +194,46 @@ table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:ta
 th,td{padding:6px 10px;border-bottom:1px solid var(--rule);text-align:right;vertical-align:top;white-space:nowrap}
 th:first-child,td:first-child,td:nth-child(2),th:nth-child(2){text-align:left}
 th{border-bottom:2px solid var(--strong)}tr.group td{font-weight:700;padding-top:16px;text-align:left}
-td.best{font-weight:700}code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace}
+td.best{font-weight:700}.desc{display:block;font-size:12px;color:var(--mute);max-width:60ch}code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace}
 nav{display:flex;flex-wrap:wrap;gap:4px 16px;font-weight:600;margin:12px 0 0}nav a{color:inherit}
 """
 
 
-def render_html(run: dict, results: dict, cards: dict, svgs: dict[str, str]) -> str:
+def _task_html(run: dict, task: dict | None) -> str:
+    e = escape
+    task = task or {}
+    if not (task.get("title") or task.get("overview") or task.get("requirements")):
+        return ""
+    out = [f'<h2 id="task">Task</h2><div class="card"><h3>{e(task.get("title") or run["spec"]["name"])}</h3>']
+    out += [f"<p>{e(p)}</p>" for p in task.get("overview") or []]
+    for title, reqs in (("requirements", task.get("requirements") or []),
+                        ("implied requirements, not shown to the builders", task.get("hidden") or [])):
+        if not reqs:
+            continue
+        out.append(f"<details><summary>All {len(reqs)} {title}</summary><ul>" + "".join(
+            f"<li><b>{e(str(r.get('id')))}</b> ({e(str(r.get('priority')))}) {e(str(r.get('text')))}</li>"
+            for r in reqs) + "</ul></details>")
+    return "".join(out) + "</div>"
+
+
+def render_html(run: dict, results: dict, cards: dict, svgs: dict[str, str],
+                task: dict | None = None) -> str:
     techs, labels = results["technologies"], _labels(run)
     e = escape
     heads = _headings()
-    order = [n for n in ("correctness", "qa", "agent", "cost_vs_correctness", "performance") if n in svgs]
+    order = [n for n in ORDER if n in svgs]
     body = [f"<h1>{e(run['spec']['name'])}: {e(run['run_id'])}</h1>",
-            f"<p class=\"mute\">Builder model <b>{e(str(run.get('build', {}).get('model', '?')))}</b> · "
-            f"QA model <b>{e(str(run.get('qa', {}).get('model', '?')))}</b>. Every metric is compared on its own: "
-            "no weights, no overall score, no ranking. In the charts the best technology's name is bold; "
+            "<p class=\"mute\">" + " · ".join(
+                f"{e(role)} model <b>{e(alias)}</b> (<code>{e(ids)}</code>), effort <b>{e(effort)}</b>"
+                for role, alias, ids, effort in _agent_models(run))
+            + ". Every metric is compared on its own: "
+            "the one composite is the QA score, the weighted mean of the QA criteria (weights in "
+            "rubric/rubric.toml); there is no overall ranking. In the charts the best technology's name is bold; "
             "hover a bar for the exact value and its ratio to the best.</p>",
             charts.legend(techs, labels),
             "<nav>" + "".join(f'<a href="#{n}">{e(heads[n])}</a>' for n in order)
             + '<a href="#metrics">All metrics</a><a href="#findings">QA findings</a></nav>']
+    body.append(_task_html(run, task))
     for n in order:
         body.append(f'<h2 id="{n}">{e(heads[n])}</h2><div class="card">{svgs[n]}</div>')
     body.append('<h2 id="metrics">All metrics</h2><div class="card"><table><thead><tr><th>Metric</th><th>Better</th>'
@@ -151,12 +244,14 @@ def render_html(run: dict, results: dict, cards: dict, svgs: dict[str, str]) -> 
             continue
         body.append(f'<tr class="group"><td colspan="{len(techs) + 2}">{e(group)}</td></tr>')
         for m in ms:
-            row = f'<tr><td title="{e(m.get("description", ""))}">{e(m["name"])}</td><td>{e(_better(m))}</td>'
+            desc = f'<span class="desc">{e(m["description"])}</span>' if m.get("description") else ""
+            row = f'<tr><td>{e(m["name"])}{desc}</td><td>{e(_better(m))}</td>'
             for t in techs:
                 text, best = _cell(m, t)
                 row += f'<td class="best">{e(text)}</td>' if best else f"<td>{e(text)}</td>"
             body.append(row + "</tr>")
-    body.append("</tbody></table><p class=\"mute\">Bold = best value. ×N = N times worse than the best.</p></div>")
+    body.append("</tbody></table><p class=\"mute\">Bold = best value. ×N = N times worse than the best. "
+                "Under each metric: what it measures.</p></div>")
     body.append('<h2 id="findings">QA findings</h2>')
     sev = {"critical": 0, "major": 1, "minor": 2}
     for t in techs:
@@ -196,6 +291,8 @@ def write(layout, results: dict, cards: dict | None = None) -> dict[str, str]:
     for name, svg in svgs.items():
         (layout.charts_dir / f"{name}.svg").write_text(svg, encoding="utf-8")
         files[name] = f"charts/{name}.svg"
-    layout.report_md.write_text(render_md(run, results, cards, files), encoding="utf-8")
-    layout.report_html.write_text(render_html(run, results, cards, svgs), encoding="utf-8")
+    spec_md = layout.spec_dir / "SPEC.md"
+    task = _task(run, spec_md.read_text(encoding="utf-8") if spec_md.is_file() else None)
+    layout.report_md.write_text(render_md(run, results, cards, files, task), encoding="utf-8")
+    layout.report_html.write_text(render_html(run, results, cards, svgs, task), encoding="utf-8")
     return {n: str(layout.charts_dir / f"{n}.svg") for n in svgs}

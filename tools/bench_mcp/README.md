@@ -16,10 +16,10 @@ and never writes anything.
 | `core_language_results` | `task?` | `core_language/results/summary.json`: per task, languages by mean time with ratio to the fastest (`task: "concurrency"` = small + large) |
 | `agentic_list_runs` | — | `agentic_dev/runs/*/run.json`: spec, technologies, builder/QA model, statuses, report path |
 | `agentic_run_status` | `run_id` | `run.json` + `builds/<tech>/build.json` (tokens, tool calls, time, LOC, added tooling), delivery problems, clean rebuild, acceptance counts, QA status |
-| `agentic_results` | `run_id`, `group?` | `results.json`: every metric per technology, best marked, ratio to the best (no weights, no ranking) |
+| `agentic_results` | `run_id`, `group?` | `results.json`: every metric per technology, best marked, ratio to the best, incl. the weighted QA score (no overall ranking) |
 | `agentic_scorecard` | `run_id`, `technology` | `qa/<tech>/scorecard.json`: summary, QA scores with justifications, issues by severity, acceptance counts |
 | `agentic_compare_runs` | `run_ids[]`, `metric?` | One metric (default `acceptance_pass_rate`) per technology side by side across runs |
-| `agentic_rubric` | — | `agentic_dev/rubric/rubric.toml`: the four QA criteria |
+| `agentic_rubric` | — | `agentic_dev/rubric/rubric.toml`: the four QA criteria and their QA-score weights |
 
 Every result has a Markdown `text` block (tables) plus the full data as
 `structuredContent`. Missing or partial files give a clear message instead of a

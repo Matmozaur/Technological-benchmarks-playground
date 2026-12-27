@@ -27,4 +27,7 @@ Ground rules that override anything else:
    caches). A guard enforces this; when it refuses a call, don't work around it.
 3. Your working directory is not WORKSPACE: start every Bash command with
    `cd "<WORKSPACE>" && ...` and give file tools absolute paths.
-4. Your final reply is the short summary the brief asks for, nothing more.
+4. Your final reply is the short summary the brief asks for, nothing more,
+   ending with one line `MODEL_ID: <id>`: the exact model ID your system prompt
+   gives you (for example `claude-sonnet-5-6`), or `MODEL_ID: unknown` if it
+   names none. Never guess it from the model's family name.
