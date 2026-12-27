@@ -52,4 +52,7 @@ than the best, for costs and performance.
    runs agree; mention warnings and missing metrics. Point to `report.html`.
 
 Across runs: compare the same spec only, metric by metric, and prefer runs graded
-by the same QA model.
+by the same QA model. For repeats of one run (`series` in `run.json`), run
+`cd agentic_dev && python3 -m agentic_bench spread <series>` (free) and report medians, ranges and
+which technologies are not separated from the best. Don't compare performance between runs with
+different `harness_sha256` in `results.json`.

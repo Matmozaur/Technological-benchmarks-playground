@@ -1,9 +1,9 @@
 id = "typescript"
-label = "TypeScript (Node.js 22)"
+label = "TypeScript (Node.js 26)"
 hints = """
-Implement it in TypeScript. Node.js 22 LTS and npm are on PATH; typescript (tsc)
-and tsx are installed globally. Third-party packages from the npm registry are allowed.
+Implement it in TypeScript (not JavaScript). Node.js 26 LTS and npm are on PATH.
+Third-party packages from the npm registry are allowed.
 """
-check = "node --version && npm --version && tsc --version && tsx --version"
+check = "node --version && npm --version"
 # Build caches and intermediates, left out of the program size (globs relative to the delivery).
 build_cache = ["**/.cache", "**/coverage", "**/*.tsbuildinfo"]

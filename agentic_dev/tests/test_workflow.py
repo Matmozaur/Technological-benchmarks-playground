@@ -162,6 +162,17 @@ class WorkflowTest(unittest.TestCase):
                                                        "technologies": ["python", "go"], "reported": True})
         self.assertIn("error", self.cli("status", "nope", expect=2))
 
+    @needs_spec("smoke-wordfreq")
+    def test_repeat_creates_a_series(self) -> None:
+        out = self.cli("init", "--spec", "smoke-wordfreq", "--tech", "python", "go", "--run-id", "s", "--repeat", "2")
+        self.assertEqual((out["series"], [r["run_id"] for r in out["runs"]]), ("s", ["s-r1", "s-r2"]))
+        prompts = {t["agent_prompt"] for r in out["runs"] for t in r["technologies"]}
+        self.assertEqual(len(prompts), 4)                           # four separate workspaces
+        self.assertEqual([r["series"] for r in self.cli("list")["runs"]], ["s", "s"])
+        self.assertIn("exists", self.cli("init", "--spec", "smoke-wordfreq", "--tech", "go", "--run-id", "s",
+                                         "--repeat", "3", expect=2)["error"])
+        self.assertIn("finalize", self.cli("spread", "s", expect=2)["error"])
+
     @needs_spec("meeting-rooms")
     def test_open_interface(self) -> None:
         """meeting-rooms: the evaluator's adapter comes first, then the helper runs the suites."""

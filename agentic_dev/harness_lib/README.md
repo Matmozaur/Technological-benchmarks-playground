@@ -192,9 +192,11 @@ All raise `AssertionError` with exit code, clipped stdout/stderr and, for text, 
   path, json, headers)` replaces them all when even the method varies. Errors = no response
   or status not in `ok_status` (default 200–399). → `{"requests", "errors", "rps",
   "p50_ms", "p95_ms", "p99_ms", "max_ms", "mean_ms", "duration_s", "concurrency",
-  "rate", "status_counts", "error_samples"}` (latencies and rps of successful
-  requests). A Python client tops out at a few thousand req/s: compare subjects
-  relatively, never against absolute targets, and keep `rate` well below that.
+  "processes", "rate", "status_counts", "error_samples"}` (latencies and rps of successful
+  requests). The threads are spread over several forked processes (a quarter of the
+  CPUs, at most 8, per call; `$HARNESS_LOAD_PROCESSES` overrides it), so the callables
+  must depend on the index only: counters and other state are not shared. On a 16-core
+  machine the client reaches more than 20,000 req/s; keep `rate` well below what it can send.
 * Input generators (deterministic, streaming, disk speed):
   * `generate_text(path, size_bytes, vocab_size=50000, seed=0, *, zipf_s=1.0,
     mixed_case=True, ...)` → `{"path", "bytes", "words", "unique_words", "counts"}`

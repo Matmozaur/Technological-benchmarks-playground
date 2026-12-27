@@ -9,7 +9,7 @@ skills:
   - bench-builder-self-extend
 hooks:
   PreToolUse:
-    - matcher: "Read|Write|Edit|MultiEdit|NotebookEdit|Glob|Grep|Bash"
+    - matcher: "*"
       hooks:
         - type: command
           command: python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/bench_guard.py" builder

@@ -220,6 +220,17 @@ def run_html(r: dict) -> str:
             f'<p><a class="more" href="runs/{e(r["id"])}/index.html">Full report of {e(r["id"])}</a></p></article>')
 
 
+def old_harness_html(runs: list[dict]) -> str:
+    """Caveats of runs measured before results.json recorded the harness version: their load
+    client was the bottleneck and start-up time had a 0.1 s step. Newer runs have neither limit."""
+    old = [r["id"] for r in runs if not r["results"].get("harness_sha256")]
+    if not old:
+        return ""
+    which = ", ".join(f"<code>{e(i)}</code>" for i in old)
+    return (f"<li>Measured with an older test client: {which}. There, throughput is capped at about 4,000 requests per "
+            "second, so only clearly slower builds stand out, and start-up time has a step of 0.1 s.</li>\n")
+
+
 def index_html(runs: list[dict]) -> str:
     names: dict[str, str] = {}
     for r in reversed(runs):    # the newest run's label wins
@@ -275,9 +286,7 @@ Then every result is rebuilt, tested and graded the same way.</p>
 <ul>
 <li>One run is one sample. Agents vary between attempts, so small gaps may be noise.</li>
 <li>QA scores are judgements by a model, backed by evidence listed in each report.</li>
-<li>Throughput is capped by the load client at about 4,000 requests per second, so only clearly slower builds stand out.</li>
-<li>Start-up time is checked every 0.1 s. Smaller differences mean nothing.</li>
-<li>Performance values depend on the machine. Compare them within a run.</li>
+{old_harness_html(runs)}<li>Performance values depend on the machine. Compare them within a run.</li>
 </ul>
 </main></body></html>
 """

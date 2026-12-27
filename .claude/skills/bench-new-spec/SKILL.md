@@ -70,6 +70,7 @@ harness/
   loop, same load for every build; pick N well below what a slow but reasonable
   build sustains). A back-to-back (closed-loop) load is for throughput only: its
   p99 rewards a slower server, which gets fewer requests and a shorter queue.
+  The load runs in several processes: request callables may use only the index `i`.
 - Look at `specs/log-analyzer/harness/` for working patterns, and at
   `agentic_dev/harness_lib/README.md` for the API.
 

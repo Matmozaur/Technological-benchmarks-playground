@@ -128,8 +128,27 @@ def _techs(layout: RunLayout, only: list[str] | None) -> list[str]:
 
 
 # ------------------------------------------------------------------------- build
+def init_runs(cfg: dict, spec_arg: str, tech_args: list[str], model: str | None = None, run_id: str | None = None,
+              effort: str | None = None, repeat: int | None = None) -> dict:
+    """`init`: one run, or a series of `repeat` identical runs (`<id>-r1`, `-r2`, ...) for `spread`."""
+    repeat = int(get(cfg, "build.repeats", 1)) if repeat is None else repeat
+    if repeat < 1:
+        raise WorkflowError("repeat must be at least 1")
+    if repeat == 1:
+        return init_run(cfg, spec_arg, tech_args, model, run_id, effort)
+    series = run_id or new_run_id(spec_arg)
+    ids = [f"{series}-r{k}" for k in range(1, repeat + 1)]
+    taken = [i for i in ids if RunLayout(cfg, i).root.exists()]
+    if taken:
+        raise WorkflowError(f"run already exists: {', '.join(taken)}")
+    runs = [init_run(cfg, spec_arg, tech_args, model, i, effort, series=series) for i in ids]
+    return {"series": series, "builder_model": runs[0]["builder_model"], "builder_effort": runs[0]["builder_effort"],
+            "max_parallel": runs[0]["max_parallel"],
+            "runs": [{"run_id": r["run_id"], "technologies": r["technologies"]} for r in runs]}
+
+
 def init_run(cfg: dict, spec_arg: str, tech_args: list[str], model: str | None = None,
-             run_id: str | None = None, effort: str | None = None) -> dict:
+             run_id: str | None = None, effort: str | None = None, series: str | None = None) -> dict:
     try:
         spec = load_spec(spec_arg)
     except (FileNotFoundError, ValueError) as e:
@@ -151,7 +170,7 @@ def init_run(cfg: dict, spec_arg: str, tech_args: list[str], model: str | None =
     frozen = freeze_spec(spec, layout.spec_dir)
     util.write_json(layout.run_json, {
         "schema_version": "2.0", "run_id": layout.run_id, "created_at": util.now_iso(),
-        "spec": frozen.to_json(), "technologies": [t.to_json() for t in techs],
+        **({"series": series} if series else {}), "spec": frozen.to_json(), "technologies": [t.to_json() for t in techs],
         "build": {"model": model, "effort": effort, "status": {t: "running" for t in ids},
                   "model_ids": {t: None for t in ids}}, "qa": {}})
     out = []
@@ -329,7 +348,8 @@ def qa_prepare(cfg: dict, run_id: str, model: str | None = None, only: list[str]
                     "needs_adapter": pending,
                     "acceptance": None if pending else f"{acc.get('passed', 0)}/{acc.get('total', 0)}",
                     "agent_prompt": agent_prompt(qa, brief)})
-    return {"run_id": run_id, "qa_model": model, "qa_effort": effort, "max_parallel": int(get(cfg, "qa.max_parallel", 3)),
+    return {"run_id": run_id, "qa_model": model, "qa_effort": effort, "max_parallel": int(get(cfg, "qa.max_parallel", 1)),
+            "adapter_max_parallel": int(get(cfg, "qa.adapter_max_parallel", 3)),
             "warnings": warnings, "technologies": out}
 
 
@@ -361,7 +381,7 @@ def qa_harness(cfg: dict, run_id: str, only: list[str] | None = None) -> dict:
         out.append({"id": tech, "ok": True, "acceptance": f"{acc.get('passed', 0)}/{acc.get('total', 0)}",
                     "message": "The official results are in harness_results/:\n"
                                f"{_harness.summary_text(summary)}\nThis is turn 2: grade the build as your brief says."})
-    return {"run_id": run_id, "technologies": out}
+    return {"run_id": run_id, "max_parallel": int(get(cfg, "qa.max_parallel", 1)), "technologies": out}
 
 
 def _adapter_problem(path: Path) -> str | None:
@@ -426,6 +446,7 @@ def finalize(cfg: dict, run_id: str) -> dict:
                "builder_model": b.get("model"), "builder_effort": b.get("effort"),
                "builder_model_ids": b.get("model_ids") or {},
                "qa_model": q.get("model"), "qa_effort": q.get("effort"), "qa_model_ids": q.get("model_ids") or {},
+               "harness_sha256": sorted({s for d in data.values() if (s := (d["harness"] or {}).get("harness_sha256"))}),
                "computed_at": util.now_iso(), **results}
     util.write_json(layout.results_json, results)
     chart_files = _report.write(layout, results, {t: d["scorecard"] for t, d in data.items()})
@@ -462,7 +483,7 @@ def list_all(cfg: dict) -> dict:
     runs = []
     for rid in list_runs(cfg):
         run = util.read_json(RunLayout(cfg, rid).run_json) or {}
-        runs.append({"run_id": rid, "spec": (run.get("spec") or {}).get("name"),
+        runs.append({"run_id": rid, **({"series": run["series"]} if run.get("series") else {}), "spec": (run.get("spec") or {}).get("name"),
                      "technologies": [t["id"] for t in run.get("technologies", [])],
                      "reported": RunLayout(cfg, rid).results_json.exists()})
     return {"runs": runs}

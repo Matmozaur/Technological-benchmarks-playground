@@ -53,8 +53,8 @@ libraries are fine when they clearly help; pin their versions.
   program directly, not through `npm start`, `cargo run`, `go run`, `gradle run`
   or similar. Performance is measured through it.
 - QA's copy leaves out `.git`, `.claude`, `node_modules`, `.venv`, `venv`,
-  `__pycache__` and the top-level `target`, `build`, `dist`, `out`, so
-  `build.sh` must recreate whatever it needs.
+  `__pycache__`, the top-level `target`, `build`, `dist`, `out`, and every file
+  your `.gitignore` names, so `build.sh` must recreate whatever it needs.
 - Before you finish, check the delivery the way QA will (`bench-builder-delivery`
   skill): `python3 {{REPO}}/.claude/skills/bench-builder-delivery/scripts/check_delivery.py {{WORKSPACE}} --clean-build`
 

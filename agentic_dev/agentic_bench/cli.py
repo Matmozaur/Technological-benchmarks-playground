@@ -8,6 +8,7 @@
   qa-record     after an evaluator finished: validate and store its scorecard
   remeasure     tokens, cost and lines of code of recorded builds again (free)
   finalize      results.json, report.md, report.html and charts (free; rerun any time)
+  spread        median and range over repeated runs of the same spec and models (free)
   status | list | doctor
 """
 from __future__ import annotations
@@ -16,7 +17,7 @@ import argparse
 import json
 import sys
 
-from . import workflow
+from . import spread, workflow
 from .config import load_config
 
 
@@ -44,6 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--model")
     p.add_argument("--effort", choices=workflow.EFFORTS, help="builder reasoning effort (default: build.effort)")
     p.add_argument("--run-id")
+    p.add_argument("--repeat", type=int, metavar="N", help="create N identical runs (default: build.repeats)")
     p = sub.add_parser("record-build")
     p.add_argument("run_id")
     p.add_argument("tech")
@@ -64,6 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
     _usage(p)
     for name in ("remeasure", "finalize", "status"):
         sub.add_parser(name).add_argument("run_id")
+    sub.add_parser("spread").add_argument("run_id", nargs="+", help="runs of the same spec and models, or a series id")
     sub.add_parser("list")
     sub.add_parser("doctor")
     return ap
@@ -77,7 +80,7 @@ def main(argv: list[str] | None = None) -> int:
                          duration_ms=args.duration_ms, model_id=args.model_id)
     try:
         if args.cmd == "init":
-            out = w.init_run(cfg, args.spec, args.tech, args.model, args.run_id, effort=args.effort)
+            out = w.init_runs(cfg, args.spec, args.tech, args.model, args.run_id, effort=args.effort, repeat=args.repeat)
         elif args.cmd == "record-build":
             out = w.record_build(cfg, args.run_id, args.tech, model=args.model, **usage())
         elif args.cmd == "qa-prepare":
@@ -91,13 +94,15 @@ def main(argv: list[str] | None = None) -> int:
             out = w.remeasure(cfg, args.run_id)
         elif args.cmd == "finalize":
             out = w.finalize(cfg, args.run_id)
+        elif args.cmd == "spread":
+            out = spread.spread(cfg, args.run_id)
         elif args.cmd == "status":
             out = w.status(cfg, args.run_id)
         elif args.cmd == "list":
             out = w.list_all(cfg)
         else:
             out = w.doctor(cfg)
-    except w.WorkflowError as e:
+    except (w.WorkflowError, spread.SpreadError, FileNotFoundError) as e:
         print(json.dumps({"error": str(e)}))
         return 2
     print(json.dumps(out, indent=2, ensure_ascii=False, default=str))

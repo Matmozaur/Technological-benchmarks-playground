@@ -31,7 +31,7 @@ only judge what needs judgement, and they cite evidence.
 ```
 /bench-run <spec> <tech>...                 /bench-qa <run_id> [model=... effort=...]
   init ─► bench-builder × N (parallel)         qa-prepare  (clean rebuild + shared suites, per tech, sequential)
-       └► record-build (per builder)              └► bench-qa-evaluator × N (parallel)
+       └► record-build (per builder)              └► bench-qa-evaluator × N (one at a time)
        └► status                                       └► qa-record (one repair round if the card is invalid)
                                                   └► finalize ─► results.json + report.md/.html + charts
 ```
@@ -56,7 +56,10 @@ model ID, otherwise records `null`, and never derives it from the alias.
 
 `.claude/hooks/bench_guard.py` enforces the barriers: a builder never sees the
 harness, the rubric anchors, scorecards or other builds; an evaluator never sees the
-builder's workspace or another technology.
+builder's workspace or another technology. It checks every tool: file paths, Bash commands
+(following `cd` and simple variables to resolve relative paths), URLs, skills and prompts. MCP
+tools, other agents' transcripts and the public copy of this repository are off limits to both.
+What it cannot resolve, such as a path a script computes, it lets through.
 
 ## 3. Inputs
 
@@ -137,7 +140,11 @@ statuses (`build.status`, `qa.status`) and the reported exact model IDs
 and one rendered `BRIEF.md` (from `prompts/builder.md`) per technology, and returns
 `agent_prompt` = `WORKSPACE: …\nBRIEF: …`. `record-build` checks the delivery, commits
 the workspace, stores usage, LOC and self-added tooling (`.claude/skills`, `.claude/agents`,
-`EXTENSIONS.md`) in `build.json`. Lines of code count only files git tracks, without `vendor/`.
+`EXTENSIONS.md`) in `build.json`. Lines of code leave out what git ignores and `vendor/`.
+
+**Repeats.** `init --repeat N` (default `build.repeats`) creates N identical runs `<series>-r1` … `-rN`;
+`run.json` holds the shared id as `series`. Each is built, graded and reported like any run; `spread` (§9.4)
+then combines them.
 
 **Usage** (`usage.py`). Claude Code writes one transcript per subagent
 (`<transcripts_dir>/*/<session>/subagents/agent-<id>.jsonl` and `.meta.json`). The
@@ -191,7 +198,8 @@ Latency of an HTTP service is only measured from a **fixed-rate (open-loop) load
 `perf.http_load(..., rate=N)`: every build gets the same requests per second and a
 latency counts from when the request was due. A closed-loop (back-to-back) load
 measures throughput only; its latency is not comparable, because a slower server
-gets less load and so a shorter queue.
+gets less load and so a shorter queue. The load comes from several client processes, so that the
+client is not the limit. Readiness is polled every 5 ms, the resolution of start-up times.
 
 ### 6.0 Implied requirements and open interfaces (optional)
 
@@ -222,7 +230,9 @@ HTTP subjects are supported too (`subject.server()`, `perf.http_load`).
 
 `qa-prepare`, per technology and sequentially (so perf numbers never compete):
 copies the workspace to `qa/<tech>/subject/` without VCS, dependency and build
-directories (the builder's `CLAUDE.md` becomes `CLAUDE.builder.md`), runs `build.sh`,
+directories and without anything the builder's `.gitignore` names, such as an installed
+`vendor/` (`util.copy_subject`; `check_delivery.py` copies the same files; the builder's
+`CLAUDE.md` becomes `CLAUDE.builder.md`), runs `build.sh`,
 measures the **program size** if it passed, then `test.sh`, and if the build passed, the shared acceptance suite and stress
 workload. Each step has a timeout from config and kills its process group.
 `--refresh-harness` first re-copies the QA-only `harness/` from `specs/<spec>/` into the
@@ -239,12 +249,19 @@ once. Taken right after `build.sh`, so test builds and caches from `test.sh` do 
 count. Runtimes installed outside the delivery (the Python interpreter, the .NET
 runtime) are not counted, so it is the size of what the delivery itself ships.
 
+`harness_sha256` in `summary.json` and `results.json` is a fingerprint of the spec's harness plus
+`harness_lib`: numbers measured with different fingerprints are not repeats of each other.
+
 ```json
-{"build": {"ran": true, "exit_code": 0, "timed_out": false, "duration_s": 41.2},
+{"harness_sha256": "9f2c…",
+ "build": {"ran": true, "exit_code": 0, "timed_out": false, "duration_s": 41.2},
  "program_size": {"bytes": 6050000, "mb": 6.05, "files": 41, "excluded": [".git", "SPEC.md", "spec_assets", "..."]},
  "tests": {...}, "acceptance": {..., "total": 66, "passed": 63, "failed": 3, "errored": 0, "skipped": 0},
  "perf": {..., "metrics": 5, "metrics_missing": 0}}
 ```
+
+Evaluators grade one at a time (`qa.max_parallel = 1`), so that nothing disturbs their own
+stress tests. Only the untimed adapter turn (§7.1) runs in parallel (`qa.adapter_max_parallel`).
 
 It then seeds the evaluator's directory and renders `BRIEF.md` from `prompts/qa.md`.
 The evaluator triages the harness failures, attacks the program (bench-qa-testing),
@@ -342,16 +359,26 @@ and the valid scorecards into a flat list of metrics (§1 lists them). Each metr
   technology. Every technology keeps the same color in every chart, and the best
   technology's label is bold.
 
+### 9.4 `spread`: repeated runs
+
+`spread <series | run_id...>` combines two or more finalized runs into `runs/<series>/spread.json` and
+`spread.md` (`runs/<last run>-spread/` for runs without a common series): per metric and technology
+the number of runs, median, lowest and highest value, and `close`, the technologies whose range reaches
+that of the best median and which the runs therefore do not separate from it. It refuses runs that
+differ in `SPEC.md`, model alias or effort, and warns about different exact models, different
+harness fingerprints and fewer than three runs.
+
 ## 10. Commands
 
 ```bash
-python3 -m agentic_bench init --spec <spec> --tech <tech>... [--model M] [--effort E] [--run-id ID]
+python3 -m agentic_bench init --spec <spec> --tech <tech>... [--model M] [--effort E] [--run-id ID] [--repeat N]
 python3 -m agentic_bench record-build <run_id> <tech> [--status S] [--tokens N --tool-uses N --duration-ms N] [--model-id ID]
 python3 -m agentic_bench qa-prepare <run_id> [--model M] [--effort E] [--tech <tech>...] [--refresh-harness]
 python3 -m agentic_bench qa-harness <run_id> [--tech <tech>...]      # open interface only (§7.1)
 python3 -m agentic_bench qa-record <run_id> <tech> [--status S] [--tokens N --tool-uses N --duration-ms N] [--model-id ID]
 python3 -m agentic_bench remeasure <run_id>
 python3 -m agentic_bench finalize <run_id>
+python3 -m agentic_bench spread <series | run_id...>
 python3 -m agentic_bench status <run_id> | list | doctor
 ```
 

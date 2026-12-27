@@ -16,29 +16,31 @@ Typical perf script (``harness/perf/perf_main.py``)::
 from __future__ import annotations
 
 import argparse
-import http.client
 import itertools
 import json as _json
 import math
+import multiprocessing
 import os
 import random
 import re
 import shutil
 import signal
+import socket
 import statistics
 import sys
 import tempfile
 import threading
 import time
 import traceback
+import warnings
 from collections import Counter
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
 
-from .subject import RunResult, Server, Subject, _nodelay
+from .subject import RunResult, Server, Subject
 
 __all__ = [
-    "time_cli", "http_load", "metric", "write_perf", "generate_text", "write_repeated",
+    "time_cli", "http_load", "load_processes", "metric", "write_perf", "generate_text", "write_repeated",
     "generate_unique_words", "unique_word", "run_perf_main", "PerfContext", "percentile", "scale_factor",
     "SCHEMA_VERSION",
 ]
@@ -169,6 +171,150 @@ def _rewind(stdin: Any) -> None:
 
 
 # ------------------------------------------------------------------ HTTP load
+def load_processes(concurrency: int) -> int:
+    """Client processes for one ``http_load``: $HARNESS_LOAD_PROCESSES, or a quarter of the
+    CPUs (at most 8), so that two loads at once still leave half the machine to the subject."""
+    try:
+        n = int(os.environ.get("HARNESS_LOAD_PROCESSES") or 0)
+    except ValueError:
+        n = 0
+    return max(1, min(concurrency, n if n > 0 else min(8, (os.cpu_count() or 1) // 4)))
+
+
+class _LoadConnection:
+    """A minimal keep-alive HTTP/1.1 client. ``http.client`` costs the load client about four
+    times as much CPU per request, which would hide the differences between fast servers."""
+
+    def __init__(self, host: str, port: int, timeout: float):
+        self.sock = socket.create_connection((host, port), timeout=timeout)
+        self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.host = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+        self.buf = b""
+
+    def request(self, method: str, path: str, body: bytes | None, headers: dict) -> tuple[int, bool]:
+        """Send one request and read the whole answer: (status, will the server close?)."""
+        head = f"{method} {path} HTTP/1.1\r\nHost: {self.host}\r\nAccept-Encoding: identity\r\n"
+        for k, v in headers.items():
+            head += f"{k}: {v}\r\n"
+        if body is not None or method in ("POST", "PUT", "PATCH"):
+            head += f"Content-Length: {len(body or b'')}\r\n"
+        self.sock.sendall(head.encode("latin-1") + b"\r\n" + (body or b""))
+        while True:
+            raw = self._until(b"\r\n\r\n")
+            first, _, rest = raw.partition(b"\r\n")
+            parts = first.split(None, 2)
+            if len(parts) < 2 or not parts[0].startswith(b"HTTP/1.") or not parts[1].isdigit():
+                raise ValueError(f"bad status line {first[:80]!r}")
+            status = int(parts[1])
+            if status >= 200:       # skip 1xx interim answers
+                break
+        fields: dict[bytes, bytes] = {}
+        for line in rest.split(b"\r\n"):
+            k, _, v = line.partition(b":")
+            fields[k.strip().lower()] = v.strip()
+        connection = fields.get(b"connection", b"").lower()
+        close = b"close" in connection or (parts[0] == b"HTTP/1.0" and b"keep-alive" not in connection)
+        if method == "HEAD" or status in (204, 304):
+            pass
+        elif b"chunked" in fields.get(b"transfer-encoding", b"").lower():
+            while (size := int(self._until(b"\r\n").split(b";")[0], 16)) > 0:
+                self._exactly(size + 2)
+            while self._until(b"\r\n"):      # trailers
+                pass
+        elif b"content-length" in fields:
+            self._exactly(int(fields[b"content-length"]))
+        else:                                 # the body ends with the connection
+            close = True
+            while self.sock.recv(1 << 16):
+                pass
+        return status, close
+
+    def _more(self) -> None:
+        data = self.sock.recv(1 << 16)
+        if not data:
+            raise ConnectionError("the server closed the connection")
+        self.buf += data
+
+    def _until(self, mark: bytes) -> bytes:
+        while (k := self.buf.find(mark)) < 0:
+            if len(self.buf) > 1 << 20:
+                raise ValueError("response header too long")
+            self._more()
+        out, self.buf = self.buf[:k], self.buf[k + len(mark):]
+        return out
+
+    def _exactly(self, n: int) -> None:
+        """Drop the next ``n`` bytes."""
+        n -= len(self.buf)
+        if n <= 0:
+            self.buf = self.buf[len(self.buf) + n:]
+            return
+        self.buf = b""
+        while n > 0:
+            data = self.sock.recv(min(n, 1 << 16))
+            if not data:
+                raise ConnectionError("the server closed the connection")
+            n -= len(data)
+
+    def close(self) -> None:
+        self.sock.close()
+
+
+def _drive_forked(drive: Callable, n_threads: int, n_procs: int, limit_s: float) -> tuple[float, list]:
+    """``drive`` in ``n_procs`` forked processes that share the request index and the start
+    time. Forking (not spawning) lets the workload pass closures. Returns (start, results)."""
+    ctx = multiprocessing.get_context("fork")
+    index, start = ctx.Value("q", 0), ctx.Value("d", 0.0)
+
+    def set_start() -> None:
+        start.value = time.perf_counter()     # CLOCK_MONOTONIC: the same clock in every process
+
+    ready = ctx.Barrier(n_procs, action=set_start)
+
+    def next_index() -> int:
+        with index.get_lock():
+            i = index.value
+            index.value = i + 1
+        return i
+
+    def start_at() -> float:
+        ready.wait(30)
+        return start.value
+
+    def child(conn, threads: int) -> None:
+        random.seed()       # not the parent's state: every process must draw its own numbers
+        conn.send(drive(threads, next_index, start_at))
+        conn.close()
+
+    procs = []
+    for k in range(n_procs):
+        here, there = ctx.Pipe(duplex=False)
+        p = ctx.Process(target=child, args=(there, n_threads // n_procs + (k < n_threads % n_procs)), daemon=True)
+        with warnings.catch_warnings():     # the workload may have threads of its own; the child uses none of them
+            warnings.simplefilter("ignore", DeprecationWarning)
+            p.start()
+        there.close()
+        procs.append((p, here))
+    parts: list = []
+    deadline = time.monotonic() + 30 + limit_s
+    try:
+        for p, here in procs:
+            if not here.poll(max(0.0, deadline - time.monotonic())):
+                raise RuntimeError("a load client process did not finish in time")
+            try:
+                parts.extend(here.recv())
+            except EOFError:
+                raise RuntimeError("a load client process died") from None
+    finally:
+        for p, here in procs:
+            p.join(1)
+            if p.is_alive():
+                p.kill()
+                p.join()
+            here.close()
+    return start.value, parts
+
+
 def http_load(srv: Server, method: str, path: str | Callable[[int], str], concurrency: int = 4,
               duration_s: float = 5.0, json: Any = None, body: Any = None, headers: dict | None = None,
               timeout: float = 10.0, ok_status: Iterable[int] | None = None,
@@ -194,20 +340,15 @@ def http_load(srv: Server, method: str, path: str | Callable[[int], str], concur
     requests. Returns ``{"requests", "errors", "rps", "p50_ms", "p95_ms", "p99_ms",
     "max_ms", "mean_ms", "duration_s", "concurrency", "rate", "status_counts",
     "error_samples"}`` (``rate`` is the target rate or None).
-    Note: a pure-Python client tops out at a few thousand requests/s; use the
-    numbers relatively (all subjects see the same client).
+
+    The threads are spread over several forked processes (``load_processes``), so that the
+    client is not the bottleneck: one Python process tops out at some 10,000 requests/s.
+    The callables therefore run in child processes: they must depend on ``i`` only, and
+    changes they make to outside state are lost.
     """
     if rate is not None and rate <= 0:
         raise ValueError("rate must be > 0 requests/s")
     ok_set = set(ok_status) if ok_status is not None else set(range(200, 400))
-    counter = itertools.count()
-    deadline_holder = {"t": 0.0}
-    lock = threading.Lock()
-    lat_all: list[float] = []
-    statuses: Counter = Counter()
-    errors = [0]
-    total = [0]
-    samples: list[str] = []
     host, port = srv.host, srv.port
     base_headers = dict(headers or {})
 
@@ -234,20 +375,21 @@ def http_load(srv: Server, method: str, path: str | Callable[[int], str], concur
             data = None
         return method.upper(), (p if p.startswith("/") else "/" + p), data, hdrs
 
-    def worker() -> None:
+    def worker(next_index: Callable[[], int], start: float, sink: list) -> None:
         conn = None
         lat: list[float] = []
         st: Counter = Counter()
         errs = 0
         n = 0
         local_samples: list[str] = []
-        while time.perf_counter() < deadline_holder["t"]:
-            i = next(counter)
+        end = start + float(duration_s)
+        while time.perf_counter() < end:
+            i = next_index()
             if max_requests is not None and i >= max_requests:
                 break
             if rate:
-                due = deadline_holder["start"] + i / rate
-                if due >= deadline_holder["t"]:
+                due = start + i / rate
+                if due >= end:
                     break
                 wait = due - time.perf_counter()
                 if wait > 0:
@@ -256,25 +398,21 @@ def http_load(srv: Server, method: str, path: str | Callable[[int], str], concur
             t0 = due if rate else time.perf_counter()
             try:
                 if conn is None:
-                    conn = http.client.HTTPConnection(host, port, timeout=timeout)
-                    conn.connect()
-                    _nodelay(conn)
-                conn.request(verb, p, body=data, headers=hdrs)
-                resp = conn.getresponse()
-                resp.read()
+                    conn = _LoadConnection(host, port, timeout)
+                status, closing = conn.request(verb, p, data, hdrs)
                 dt = time.perf_counter() - t0
                 n += 1
-                st[resp.status] += 1
-                if resp.status in ok_set:
+                st[status] += 1
+                if status in ok_set:
                     lat.append(dt)
                 else:
                     errs += 1
                     if len(local_samples) < 3:
-                        local_samples.append(f"HTTP {resp.status} for {verb} {p}")
-                if resp.will_close:
+                        local_samples.append(f"HTTP {status} for {verb} {p}")
+                if closing:
                     conn.close()
                     conn = None
-            except (OSError, http.client.HTTPException) as e:
+            except (OSError, ValueError) as e:
                 n += 1
                 errs += 1
                 st[0] += 1
@@ -289,31 +427,49 @@ def http_load(srv: Server, method: str, path: str | Callable[[int], str], concur
                 time.sleep(0.005)
         if conn is not None:
             conn.close()
-        with lock:
-            lat_all.extend(lat)
-            statuses.update(st)
-            errors[0] += errs
-            total[0] += n
-            samples.extend(local_samples[: max(0, 5 - len(samples))])
+        sink.append((lat, st, errs, n, local_samples, time.perf_counter()))    # list.append is atomic
 
-    threads = [threading.Thread(target=worker, daemon=True) for _ in range(max(1, int(concurrency)))]
-    t_start = time.perf_counter()
-    deadline_holder["start"] = t_start
-    deadline_holder["t"] = t_start + float(duration_s)
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join(duration_s + timeout + 5)
-    elapsed = max(1e-9, time.perf_counter() - t_start)
+    def drive(n_threads: int, next_index: Callable[[], int], start_at: Callable[[], float]) -> list:
+        """Run ``n_threads`` workers in this process and return what each one measured."""
+        sink: list = []
+        start = start_at()
+        threads = [threading.Thread(target=worker, args=(next_index, start, sink), daemon=True)
+                   for _ in range(n_threads)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(duration_s + timeout + 5)
+        return list(sink)
+
+    n_threads = max(1, int(concurrency))
+    n_procs = load_processes(n_threads)
+    if n_procs == 1:
+        t_start = time.perf_counter()
+        parts = drive(n_threads, itertools.count().__next__, lambda: t_start)
+    else:
+        t_start, parts = _drive_forked(drive, n_threads, n_procs, duration_s + timeout + 30)
+    lat_all: list[float] = []
+    statuses: Counter = Counter()
+    errors = total = 0
+    samples: list[str] = []
+    t_end = t_start
+    for lat, st, errs, n, local_samples, ended in parts:
+        lat_all.extend(lat)
+        statuses.update(st)
+        errors += errs
+        total += n
+        samples.extend(local_samples[: max(0, 5 - len(samples))])
+        t_end = max(t_end, ended)
+    elapsed = max(1e-9, t_end - t_start)
     lat_all.sort()
     ms = lambda v: None if v is None else round(v * 1000.0, 3)  # noqa: E731
     ok_n = len(lat_all)
     return {
-        "requests": total[0], "errors": errors[0], "rps": round(ok_n / elapsed, 3),
+        "requests": total, "errors": errors, "rps": round(ok_n / elapsed, 3),
         "p50_ms": ms(percentile(lat_all, 50)), "p95_ms": ms(percentile(lat_all, 95)),
         "p99_ms": ms(percentile(lat_all, 99)), "max_ms": ms(lat_all[-1] if lat_all else None),
         "mean_ms": ms(sum(lat_all) / ok_n if ok_n else None), "duration_s": round(elapsed, 3),
-        "concurrency": int(concurrency), "rate": rate, "status_counts": {str(k): v for k, v in sorted(statuses.items())},
+        "concurrency": int(concurrency), "processes": n_procs, "rate": rate, "status_counts": {str(k): v for k, v in sorted(statuses.items())},
         "error_samples": samples,
     }
 

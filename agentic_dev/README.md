@@ -98,7 +98,7 @@ On your own machine the workflow works too; builders then use your toolchains.
 
 > **The image is behind the technology profiles.** It has Python 3.12, Java 21 and
 > Node.js 22 and no PHP, while the profiles promise Python 3.14, Java 25, Node.js 26
-> (`javascript`) and PHP 8.5. Until the Dockerfile is updated, run
+> (`javascript`, `typescript`) and PHP 8.5. Until the Dockerfile is updated, run
 > `python3 -m agentic_bench doctor` inside the image, compare the versions it prints with
 > the profile labels (it does not flag an older version itself), and use the image only
 > for technologies that match.
@@ -113,12 +113,14 @@ session. Try the tiny spec first:
 /bench-qa <run_id> model=sonnet
 ```
 
-* `/bench-run <spec> <tech>... [model=…] [effort=…]` confirms, creates the run, starts the
+* `/bench-run <spec> <tech>... [model=…] [effort=…] [repeat=N]` confirms, creates the run, starts the
   builders (at most `build.max_parallel` at once) and records each one's tokens,
-  tool uses and duration as it finishes.
+  tool uses and duration as it finishes. `repeat=3` does it all three times, for three times the money.
 * `/bench-qa <run_id> [model=…] [effort=…] [tech …]` prepares and starts the evaluators (at
-  most `qa.max_parallel`), records their scorecards (one repair round if a card is
+  most `qa.max_parallel`, by default one at a time so that they don't disturb each other's stress tests), records their scorecards (one repair round if a card is
   invalid), then writes the report.
+* `python3 -m agentic_bench spread <series>` (free) combines repeated runs: median, range, and which
+  technologies are not separated from the best.
 * `/bench-results [<run_id> …]` explains and compares results.
 * `/bench-new-spec` authors a new spec with its harness.
 
@@ -231,38 +233,27 @@ except for very large gaps. Reviewed on 2026-12-27 against the 16 builds recorde
 | QA issues and evidence | good | concrete and reproducible; the most useful output |
 | QA scores | low for small gaps | one evaluator, one pass, no calibration between technologies. The first 8 cards span only 8.5-9.5 for performance and design; robustness spreads most (7-9.5) |
 | Memory, program size | good for large gaps | runtimes outside the delivery (Python, .NET, JVM) are not in the size |
-| Throughput | only for slow builds | capped by the load client, see below |
+| Throughput | good for clear gaps; in older runs only for slow builds | the older load client was the limit, see below |
 | Builder time | rough | parallel builders share one machine and the API's speed varies |
 | Builder cost, tokens | good | summed over every request in the transcript; the cost is the API list price, not what a subscription costs you |
 
 ### Known problems
 
-Most important first. The first three affect numbers in existing reports.
+Most important first.
 
-(Fixed on 2026-12-27: "Builder tokens" was only the final context size and was called the
-cost, and lines of code included installed dependencies. Reports from before then show the
-old numbers until you run `remeasure <run_id>` and `finalize <run_id>`, both free.)
-
-1. **One build per technology.** Agents are stochastic, so a gap may be luck. Nothing
-   repeats a build or shows the spread. Start the same `/bench-run` at least 3 times,
-   better 5, and compare the runs; built-in repeats with median and range are missing.
-2. **The load client is the bottleneck.** It is one Python process that tops out at
-   about 4,000 requests/s. In the latest run, seven of eight technologies
-   landed between 3,581 and 3,982 req/s, so that order means nothing. Only PHP
-   (355) was really slower. A compiled load generator would fix it.
-3. **A "clean" rebuild can start with installed dependencies.** The QA copy leaves out
-   `node_modules` and virtualenvs but not `vendor/`, so the PHP build was
-   rebuilt with the builder's `vendor/` already in place.
-4. **Start-up time has a 0.1 s step.** The harness checks for readiness every 0.1 s,
-   so 0.105 s and 0.107 s both mean "ready by the second check".
-5. **Evaluators stress-test in parallel** (`qa.max_parallel = 3`), so the timings behind
-   the QA performance score include contention. The shared stress workload runs one build at a
-   time, but anything else running on the machine still disturbs it.
-6. **The information barrier has gaps.** The guard does not cover MCP tools (including
-   `bench-results`, which shows the rubric and past scorecards) or relative paths in
-   Bash. A search of the builder transcripts found no sign that a builder used either.
-7. **Profiles are not fully symmetric.** `typescript` names Node.js 22 and `javascript`
-   Node.js 26; `cpp` may use `sudo apt-get` and `c` may not.
+1. **One run is one sample.** Agents are stochastic, so a gap may be luck.
+   `/bench-run … repeat=3` builds everything three times, and `spread` shows the median and
+   range and which gaps survive. No published result has been repeated yet, because every
+   repeat costs a full run.
+2. **Older runs keep their old measurements.** Runs whose `results.json` has no
+   `harness_sha256` were measured with an earlier harness: throughput capped by the load
+   client at about 4,000 requests/s, start-up time in steps of 0.1 s, `vendor/` already
+   installed in the rebuilt PHP copy, and evaluators stress-testing three at a time. Don't
+   compare their performance numbers with those of newer runs.
+3. **The information barrier is best effort.** The guard checks every tool call and resolves
+   relative paths, but not paths that a script computes.
+4. **The load client shares the machine with the program under test**, and disk writes go to
+   the same disk. That is the same for every build, but the numbers are not those of a dedicated server.
 
 ### Always keep in mind
 

@@ -1,9 +1,8 @@
 id = "c"
 label = "C17 (GCC 13, CMake)"
 hints = """
-Implement it in C (C17). GCC 13 (gcc), CMake 4, Make, Ninja and pkg-config are on
-PATH. Third-party libraries are allowed as fetched or vendored sources (no sudo;
-the system has the usual Ubuntu development headers only).
+Implement it in C (C17). GCC 13 (gcc), CMake, Make, Ninja and pkg-config are on PATH.
+Third-party libraries are allowed as fetched or vendored sources.
 """
 check = "gcc --version && cmake --version"
 # Build caches and intermediates, left out of the program size (globs relative to the delivery).

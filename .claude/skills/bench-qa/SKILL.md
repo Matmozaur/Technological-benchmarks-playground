@@ -29,13 +29,15 @@ from `agentic_dev/` and print JSON; an `error` key means stop and report it.
    `subagent_type: bench-qa-evaluator`, `model: <qa_model>`, `effort: <qa_effort>`,
    `description: qa <tech>`,
    `run_in_background: true`, and `prompt:` its `agent_prompt` **verbatim**.
-   At most `max_parallel` at once.
+   At most `max_parallel` at once (by default one, so that nothing disturbs its stress
+   tests), except `needs_adapter` technologies: their first turn times nothing, so up to
+   `adapter_max_parallel`.
 3a. **Only for `needs_adapter` technologies.** Their evaluator works in two turns; the
    first ends with `ADAPTER READY` (don't record it). Wait until **all** of them have
    answered and no evaluator is running, so that nothing competes with the measurements. Then run
    `python3 -m agentic_bench qa-harness <run_id> [--tech <tech>...]` (minutes per build; use a
    long timeout or the background) and send each technology's `message` verbatim to the same
-   evaluator (SendMessage). `ok: false` means its adapter is missing or broken: after its next
+   evaluator (SendMessage), at most `max_parallel` at once: wait for one to finish before the next. `ok: false` means its adapter is missing or broken: after its next
    `ADAPTER READY`, repeat `qa-harness` with `--tech` for it, once, then move on.
    Go to step 4 when an evaluator finishes its second turn.
 4. **Record each one** when it finishes, with the exact model ID from the
@@ -48,3 +50,5 @@ from `agentic_dev/` and print JSON; an `error` key means stop and report it.
    `results.json`, `report.md`, `report.html` (charts) and `charts/*.svg`. Show the
    path of `report.html` and a few headline comparisons from `best_per_metric`;
    the only composite is the weighted QA score; there is no overall ranking, so don't invent one. Offer `/bench-results <run_id>`.
+   If `run.json` has a `series` and all its runs are finalized, also run
+   `python3 -m agentic_bench spread <series>` (free) and lead with its `report`.

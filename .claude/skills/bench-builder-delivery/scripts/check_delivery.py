@@ -11,15 +11,28 @@ import tempfile
 from pathlib import Path
 
 REQUIRED = ("README.md", "scripts/build.sh", "scripts/test.sh", "scripts/run.sh")
-SKIP_ANY = {".git", ".claude", "node_modules", ".venv", "venv", "__pycache__"}
+SKIP_ANY = {".git", ".claude", "node_modules", ".venv", "venv", "__pycache__", ".gradle", ".pytest_cache",
+            ".mypy_cache", ".ruff_cache"}
 SKIP_TOP = {"target", "build", "dist", "out"}
 RUNNERS = re.compile(r"\b(npm (run|start)|yarn start|cargo run|go run|gradle(w)? run|mvn exec|dotnet run)\b")
 
 
 def copy(src: Path, dst: Path) -> None:
+    """What QA copies: nothing that .gitignore names, and no dependency or build directories."""
+    r = subprocess.run(["git", "-C", str(src), "-c", "core.excludesFile=/dev/null", "ls-files", "-z", "--cached",
+                        "--others", "--exclude-standard"], capture_output=True, text=True)
+    kept = {f.rstrip("/") for f in r.stdout.split("\0") if f} if r.returncode == 0 and (src / ".git").exists() else None
+
     def ignore(d, names):
-        top = Path(d) == src
-        return [n for n in names if n in SKIP_ANY or (top and n in SKIP_TOP)]
+        top, rel = Path(d) == src, Path(d).relative_to(src)
+        out = [n for n in names if n in SKIP_ANY or (top and n in SKIP_TOP)]
+        if kept is not None:
+            for n in names:
+                p = Path(d) / n
+                if (p.is_symlink() or not p.is_dir()) and not any(
+                        q.as_posix() in kept for q in (rel / n, *(rel / n).parents)):
+                    out.append(n)
+        return out
     shutil.copytree(src, dst, ignore=ignore, symlinks=True)
 
 

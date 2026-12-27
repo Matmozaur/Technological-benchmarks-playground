@@ -1,28 +1,31 @@
 ---
 name: bench-run
 description: Build half of the agentic_dev benchmark - one spec, several technologies, one isolated one-shot bench-builder subagent per technology in parallel, then record each build. Use when the user asks to benchmark or compare technologies for agentic development on a spec, e.g. "/bench-run log-analyzer python go rust".
-argument-hint: <spec> <tech> [<tech> ...] [model=sonnet] [effort=medium]
+argument-hint: <spec> <tech> [<tech> ...] [model=sonnet] [effort=medium] [repeat=1]
 disable-model-invocation: true
 ---
 
 # /bench-run: build one spec in every technology
 
-Arguments: `$ARGUMENTS` = `<spec> <tech>... [model=<sonnet|opus|haiku|fable>] [effort=<low|medium|high|xhigh|max>]`.
+Arguments: `$ARGUMENTS` = `<spec> <tech>... [model=<sonnet|opus|haiku|fable>] [effort=<low|medium|high|xhigh|max>] [repeat=<N>]`.
 Specs are the directories in `agentic_dev/specs/` (`smoke-wordfreq`, `log-analyzer`, `booking-service`, `meeting-rooms`).
 Defaults: `build.model` (sonnet) and `build.effort` (medium) in `agentic_dev/config.toml`.
+`repeat=N` builds everything N times, as N runs, to show the spread; it costs N times as much.
 
 You orchestrate. You never write or read build code, and every technology gets
 exactly the same treatment. Helper commands run from `agentic_dev/` and print JSON;
 an `error` key means stop and report it.
 
-1. **Confirm** in one line what starts (spec, technologies, model, effort): it costs
+1. **Confirm** in one line what starts (spec, technologies, model, effort, and the number of builders if repeated): it costs
    money. Ask only if something is missing. Unless the session runs in auto mode
    or inside the `agentic-bench` image with permissions skipped, warn that
    builders will raise many permission prompts.
 2. **Create the run:**
    `cd agentic_dev && python3 -m agentic_bench init --spec <spec> --tech <tech>... --model <model> --effort <effort>`
    (omit `--model` / `--effort` for the defaults). Use the returned `builder_model`
-   and `builder_effort` below.
+   and `builder_effort` below. With `repeat=N` add `--repeat N`: the answer then has a
+   `series` and a list of `runs`; do steps 3 to 5 for all of them, with `max_parallel`
+   counting the builders of all runs together.
 3. **Start the builders.** For each technology call the Agent tool with
    `subagent_type: bench-builder`, `model: <builder_model>`, `effort: <builder_effort>`,
    `description: build <tech>`,
@@ -40,4 +43,4 @@ an `error` key means stop and report it.
    the builder's transcript; if it answers `no transcript found`, tell the user.
 5. **Report:** `python3 -m agentic_bench status <run_id>` as a short table, then
    suggest the next step, ideally in a fresh session with another model:
-   `/bench-qa <run_id>` (QA defaults to opus).
+   `/bench-qa <run_id>` (QA defaults to opus), once per run of a series.

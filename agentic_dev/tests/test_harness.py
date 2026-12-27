@@ -1,11 +1,13 @@
 """harness.py: clean rebuild + shared suites for one technology."""
 from __future__ import annotations
 
+import importlib.util
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
 
+from agentic_bench import config as _config
 from agentic_bench import harness, util
 from agentic_bench.config import load_config
 from agentic_bench.layout import RunLayout
@@ -44,6 +46,27 @@ class HarnessTest(unittest.TestCase):
         write(ws / "node_modules" / "junk.js", "x")
         write(ws / "CLAUDE.md", "builder notes")
         return ws
+
+    def test_clean_copy_leaves_out_ignored_files(self) -> None:
+        ws = self.subject("php", build="test ! -e vendor/dep.php && test -e third_party/lib/lib.c && test -e new.php")
+        write(ws / ".gitignore", "/vendor/\n")
+        write(ws / "vendor" / "dep.php", "x")
+        write(ws / "third_party" / "lib" / "lib.c", "int x;")
+        util.git(ws / "third_party" / "lib", "init", "-q")     # a cloned dependency with its own .git
+        util.git_init_baseline(ws)
+        write(ws / "new.php", "x")                             # not committed, but not ignored either
+        s = harness.run_harness(self.cfg, self.layout, "php", self.src)
+        self.assertEqual(s["build"]["exit_code"], 0)
+        self.assertEqual(len(s["harness_sha256"]), 64)
+        # the builder's own checker has to copy the same files
+        checker = _config.REPO_ROOT / ".claude/skills/bench-builder-delivery/scripts/check_delivery.py"
+        spec = importlib.util.spec_from_file_location("check_delivery", checker)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        files = lambda d: {p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file()}  # noqa: E731
+        util.copy_subject(ws, self.tmp / "a")
+        mod.copy(ws, self.tmp / "b")
+        self.assertEqual(files(self.tmp / "a") - {"CLAUDE.builder.md"}, files(self.tmp / "b") - {"CLAUDE.md"})
 
     def test_success(self) -> None:
         self.subject("go")

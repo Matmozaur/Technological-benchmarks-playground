@@ -16,14 +16,19 @@ agentic_dev/runs/ (the measured outputs) and the website's copies of them
 (website/published/, website/_site/, the gh-pages branch) are off limits to every
 benchmark agent.
 
-Every role may also read .claude/skills/ (the toolkit skills and their scripts) and
+Every role may also read its own toolkit skills (.claude/skills/bench-<role>-*) and
 agentic_dev/harness_lib/. Nobody may write anywhere else in the repo.
+
+MCP tools are off for every benchmark agent: they differ per machine, and bench-results
+shows the rubric and past scorecards. Claude Code's transcripts and the public copy of
+this repository (which holds specs and harnesses) are off limits too.
 
 The first run path a subagent touches *claims* its run and technology (stored per
 agent_id in agentic_dev/work/.guard/). After that, other technologies and other
 runs are off limits, so parallel builders can't peek at each other. Bash commands
 are checked by scanning them for repository paths and for forbidden names
-(the specs and their harnesses, the rubric, QA results). This is a best-effort barrier
+(the specs and their harnesses, the rubric, QA results), and by resolving relative
+paths against the directory the command has changed to. This is a best-effort barrier
 against accidents and curiosity, not a security boundary.
 
 Exit 2 with a reason on stderr blocks the tool call; the agent sees the reason.
@@ -35,6 +40,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -46,6 +52,13 @@ WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 RUN_PATH = re.compile(r"agentic_dev/work/([A-Za-z0-9._-]+)(?:/([a-z]+)(?:/([A-Za-z0-9._+-]+))?)?")
 OUTPUTS = ("agentic_dev/runs", "website/published", "website/_site", "gh-pages",
            "github.io/Technological-benchmarks-playground")
+PUBLIC_COPY = "matmozaur/technological-benchmarks-playground"     # on GitHub, compared in lower case
+# Transcripts of other agents; an agent's own long tool outputs are stored in tool-results/.
+TRANSCRIPTS = re.compile(r"\.claude/projects(?![^\s\"']*/tool-results/)")
+MCP_TOOLS = ("mcp__", "ListMcpResource", "ReadMcpResource")
+TEXT_KEYS = {"Bash": ("command",), "Glob": ("pattern",), "Grep": ("pattern", "glob"), "WebFetch": ("url", "prompt"),
+             "WebSearch": ("query",), "Skill": ("skill", "args"), "Agent": ("prompt",), "Task": ("prompt",)}
+TOOLKIT = {"builder": "bench-builder-", "qa": "bench-qa-"}
 # Names a builder must never reference, in any tool call.
 BUILDER_FORBIDDEN = ("agentic_dev/specs", "agentic_dev/rubric", "RUBRIC.md", "scorecard", "harness_results",
                      "run_acceptance", "run_perf")
@@ -141,8 +154,7 @@ def check_ref(role: str, claim: dict, ref: tuple[str, str | None, str | None], w
 
 def check_file(role: str, claim: dict, rel: str, write: bool) -> None:
     """A repo-relative path from a file tool."""
-    if rel.startswith((".claude/skills/", "agentic_dev/harness_lib/")) or rel in (".claude/skills",
-                                                                                 "agentic_dev/harness_lib"):
+    if rel.startswith((f".claude/skills/{TOOLKIT[role]}", "agentic_dev/harness_lib/")) or rel == "agentic_dev/harness_lib":
         if write:
             raise Deny(f"{rel} is part of the benchmark toolkit and read-only")
         return
@@ -156,7 +168,11 @@ def check_file(role: str, claim: dict, rel: str, write: bool) -> None:
 
 
 def check_text(role: str, claim: dict, text: str) -> None:
-    """A Bash command or a search pattern: scan it for repo paths and names."""
+    """A Bash command, search pattern, URL or prompt: scan it for repo paths and names."""
+    if PUBLIC_COPY in text.lower():
+        raise Deny("the public copy of this repository is off limits to benchmark agents")
+    if TRANSCRIPTS.search(text):
+        raise Deny("Claude Code's transcripts are off limits to benchmark agents")
     for name in OUTPUTS:
         if name in text:
             raise Deny(f"{name} holds measured outputs and is off limits to benchmark agents")
@@ -166,6 +182,120 @@ def check_text(role: str, claim: dict, text: str) -> None:
                 raise Deny(f"builders may not reference {word!r}")
     for ref in run_refs(text):
         check_ref(role, claim, ref, write=False)
+
+
+HEREDOC = re.compile(r"(?<!<)<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n.*?^[ \t]*\2[ \t]*$", re.S | re.M)
+VARIABLE = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
+ASSIGNMENT = re.compile(r"(\w+)=(.*)", re.S)
+PREFIX_WORDS = {"if", "then", "else", "elif", "while", "until", "do", "time", "exec", "command", "sudo", "env", "!", "{"}
+OPERATORS = ";&|()<>\n"
+
+
+def check_command(role: str, claim: dict, command: str, cwd: str, repo: Path) -> None:
+    """Follow the `cd`s of a Bash command and check every path it names, relative ones included.
+    Whatever can't be resolved (command substitution, unknown variables) is let through."""
+    command = HEREDOC.sub(r"\3\n", command.replace("\\\n", " "))     # file contents are not paths
+    command = re.sub(r"^[ \t]*#.*$", "", command, flags=re.M)
+    lex = shlex.shlex(command, posix=True, punctuation_chars=OPERATORS)
+    lex.whitespace, lex.whitespace_split, lex.commenters = " \t\r", True, ""
+    words: list[str] = []
+    try:
+        for word in lex:
+            words.append(word)
+    except ValueError:      # unbalanced quotes: check what was read so far
+        pass
+    here: Path | None = Path(cwd)
+    names = dict(os.environ)
+    stack: list[Path | None] = []
+    repos: set[Path] = set()          # directories this command runs `git init` in
+    at_start, redirect, program = True, False, ""
+
+    def expand(word: str) -> str | None:
+        names.update(PWD=str(here) if here else "$", OLDPWD="$")
+        text = VARIABLE.sub(lambda m: names.get(m.group(1) or m.group(2), m.group(0)), word)
+        return None if "$" in text or "`" in text else os.path.expanduser(text)
+
+    def resolve(word: str | None) -> Path | None:
+        if not word or (here is None and not word.startswith("/")):
+            return None
+        return Path(os.path.normpath(os.path.join(str(here or "/"), word)))
+
+    def check_path(word: str, always: bool = False) -> None:
+        if "://" in word:
+            return
+        glob = re.search(r"[*?\[{]", word)
+        if glob:
+            word = word[: glob.start()].rpartition("/")[0]
+        target = resolve(word)
+        rel = rel_to_repo(str(target), "/", repo) if target else None
+        if rel is not None and (always or word.startswith("/") or ".." in word.split("/") or os.path.lexists(target)):
+            check_file(role, claim, rel, write=False)
+
+    k = 0
+    while k < len(words):
+        word, k = words[k], k + 1
+        if word and all(c in OPERATORS for c in word):
+            for c in word:
+                if c == "(":
+                    stack.append(here)
+                elif c == ")" and stack:
+                    here = stack.pop()
+            redirect = ">" in word and "&" not in word
+            if set(word) & set(";|()\n") or word in ("&", "&&"):
+                at_start, program = True, ""
+            continue
+        assigned = ASSIGNMENT.fullmatch(word) if at_start else None
+        if assigned:
+            value = expand(assigned.group(2))
+            names[assigned.group(1)] = value if value is not None else "$"
+            continue
+        if at_start and word in PREFIX_WORDS:
+            continue
+        text = expand(word)
+        if at_start:
+            at_start, program = False, word
+            if word == "git":
+                args = []
+                for w in words[k:]:
+                    if w and all(c in OPERATORS for c in w):
+                        break
+                    args.append(w)
+                where = resolve(expand(args[1])) if len(args) > 1 and args[0] == "-C" else here
+                if "init" in args and where:
+                    repos.add(where)
+                elif where and not {"clone", "--no-index", "--version", "config"} & set(args):
+                    check_git(where, repos, repo)
+            if text and "/" in text:
+                check_path(text)
+            continue
+        if program in ("cd", "pushd"):
+            if word.startswith("-") and word != "-":
+                continue
+            if text is not None and word != "-":
+                check_path(text)
+            here = resolve(text) if text is not None and word != "-" else None
+            program = "cd done"
+            continue
+        if text is None or (program == "jq" and text.startswith(".")):      # a jq filter, not a path
+            continue
+        check_path(text, always=redirect)
+        redirect = False
+        if "=" in text:
+            check_path(text.partition("=")[2])
+        for m in re.finditer(r"(?:\.\./)+[\w./-]*", text):       # -I../x, or a path inside a script argument
+            if m.group(0) != text:
+                check_path(m.group(0))
+
+
+def check_git(where: Path, repos: set[Path], repo: Path) -> None:
+    """git in a directory without its own repository would show the benchmark's history."""
+    if rel_to_repo(str(where), "/", repo) is None:
+        return
+    for d in (where, *where.parents):
+        if d == repo:
+            raise Deny("git here would read the benchmark repository; use it only inside your own repository")
+        if d in repos or (d / ".git").exists():
+            return
 
 
 def decide(role: str, event: dict) -> str | None:
@@ -181,11 +311,7 @@ def decide(role: str, event: dict) -> str | None:
     write = tool in WRITE_TOOLS
 
     paths = [ti[k] for k in FILE_KEYS if isinstance(ti.get(k), str) and ti[k]]
-    texts = []
-    if tool == "Bash" and isinstance(ti.get("command"), str):
-        texts.append(ti["command"])
-    if tool in ("Glob", "Grep") and isinstance(ti.get("pattern"), str):
-        texts.append(ti["pattern"])
+    texts = [ti[k] for k in TEXT_KEYS.get(tool, ()) if isinstance(ti.get(k), str)]
     if not paths and tool in ("Glob", "Grep"):
         paths.append(cwd)
 
@@ -206,10 +332,20 @@ def decide(role: str, event: dict) -> str | None:
                 save_claim(repo, agent_id, claim)
                 break
     try:
+        if tool.startswith(MCP_TOOLS):
+            raise Deny("MCP tools are not available to benchmark agents")
+        if tool == "Skill" and str(ti.get("skill") or "").startswith(("bench-", "core-bench-")) \
+                and not str(ti["skill"]).startswith(TOOLKIT[role]):
+            raise Deny(f"the skill {ti['skill']} is not part of your toolkit")
+        for p in paths:
+            if TRANSCRIPTS.search(p):
+                raise Deny("Claude Code's transcripts are off limits to benchmark agents")
         for rel in rels:
             check_file(role, claim, rel, write)
         for text in texts:
             check_text(role, claim, text)
+        if tool == "Bash" and texts:
+            check_command(role, claim, texts[0], cwd, repo)
         if role == "builder":
             for rel in rels:
                 check_text(role, claim, rel)

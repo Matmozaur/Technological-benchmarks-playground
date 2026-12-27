@@ -89,8 +89,11 @@ def copy_tree(
     ignore_any: Iterable[str] = (),
     ignore_top: Iterable[str] = (),
     rename_claude_md: bool = False,
+    only: set[str] | None = None,
 ) -> None:
     """Copy `src` into `dst` (created; existing files overwritten).
+
+    With `only`, nothing but these files (posix paths relative to `src`) is copied.
 
     `ignore_any` names are skipped at any depth, `ignore_top` only directly under
     `src`. With `rename_claude_md`, every CLAUDE.md becomes CLAUDE.builder.md so
@@ -105,8 +108,11 @@ def copy_tree(
             d for d in dirs
             if d not in ignore_any and not (rel == Path(".") and d in ignore_top)
         ]
+        if only is not None:
+            files = [n for n in files if in_delivery((rel / n).as_posix(), only)]
         target_dir = dst / rel
-        target_dir.mkdir(parents=True, exist_ok=True)
+        if files or only is None:
+            target_dir.mkdir(parents=True, exist_ok=True)
         for name in files:
             if name in ignore_any or (rel == Path(".") and name in ignore_top):
                 continue
@@ -124,13 +130,31 @@ def copy_tree(
 
 
 def copy_subject(src: str | Path, dst: str | Path) -> None:
-    """Copy a delivered workspace for QA (see ARCHITECTURE.md §7)."""
+    """Copy a delivered workspace for QA (see ARCHITECTURE.md §7): what a fresh checkout
+    would hold. Files the builder's .gitignore names, such as installed dependencies in
+    vendor/, stay behind, so scripts/build.sh has to fetch them itself."""
+    Path(dst).mkdir(parents=True, exist_ok=True)
     copy_tree(
         src, dst,
         ignore_any=IGNORE_ANY_DEPTH | {".claude"},
         ignore_top=IGNORE_TOP_LEVEL,
         rename_claude_md=True,
+        only=delivered_files(src),
     )
+
+
+def delivered_files(ws: str | Path) -> set[str] | None:
+    """Paths of a git workspace that are not ignored (committed or not); None without git.
+    A nested repository is listed as its directory (see `in_delivery`). check_delivery.py
+    in the bench-builder-delivery skill does the same."""
+    if not (Path(ws) / ".git").exists():
+        return None
+    r = git(ws, "-c", "core.excludesFile=/dev/null", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    return {f.rstrip("/") for f in r.stdout.split("\0") if f} if r.returncode == 0 else None
+
+
+def in_delivery(rel: str, delivered: set[str]) -> bool:
+    return rel in delivered or any(p.as_posix() in delivered for p in Path(rel).parents)
 
 
 # ----------------------------------------------------------------- program size
@@ -179,11 +203,11 @@ _TEST_HINT = re.compile(r"(^|[/_.\-])(tests?|spec|__tests__)([/_.\-]|$)", re.IGN
 
 def count_loc(root: str | Path) -> dict:
     """Count non-blank lines of source files (by extension), skipping vendored /
-    generated directories. In a git workspace only tracked files count, so whatever the
+    generated directories. In a git workspace ignored files do not count, so whatever the
     builder's own .gitignore names (installed dependencies, build outputs) is left out.
     Returns {"files", "loc_total", "loc_by_ext", "test_files"}."""
     root = Path(root)
-    tracked = set(git(root, "ls-files", "-z").stdout.split("\0")) if (root / ".git").exists() else None
+    tracked = delivered_files(root)
     by_ext: dict[str, int] = {}
     files = test_files = 0
     skip = IGNORE_ANY_DEPTH | {".claude", "spec_assets", "vendor"}
@@ -192,7 +216,7 @@ def count_loc(root: str | Path) -> dict:
         dirs[:] = [d for d in dirs if d not in skip and not (rel == Path(".") and d in IGNORE_TOP_LEVEL)]
         for name in names:
             ext = Path(name).suffix.lower()
-            if ext not in SOURCE_EXTS or (tracked is not None and (rel / name).as_posix() not in tracked):
+            if ext not in SOURCE_EXTS or (tracked is not None and not in_delivery((rel / name).as_posix(), tracked)):
                 continue
             path = Path(dirpath) / name
             try:

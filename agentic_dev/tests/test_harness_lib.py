@@ -15,6 +15,7 @@ import time
 import unittest
 from collections import Counter
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 LIB_PARENT = ROOT
@@ -25,6 +26,39 @@ if str(LIB_PARENT) not in sys.path:
 import harness_lib  # noqa: E402
 from harness_lib import ServerStartError, Subject, measure, perf, run_tests  # noqa: E402
 
+LOAD_SERVER = """
+exec python3 -c '
+import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+seen = set()
+class H(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def log_message(self, *a): pass
+    def answer(self, status, body=b"ok", **headers):
+        self.send_response(status)
+        for k, v in headers.items(): self.send_header(k.replace("_", "-"), v)
+        if status != 204 and "Transfer_Encoding" not in headers and "Connection" not in headers:
+            self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def do_POST(self):
+        self.answer(200, self.rfile.read(int(self.headers["Content-Length"])))
+    def do_GET(self):
+        p = self.path
+        if p.startswith("/once/"):
+            again = p in seen
+            seen.add(p)
+            self.answer(409 if again else 200)
+        elif p == "/chunked": self.answer(200, b"3\\r\\nabc\\r\\n2;x=y\\r\\nde\\r\\n0\\r\\n\\r\\n", Transfer_Encoding="chunked")
+        elif p == "/close":
+            self.answer(200, b"until the end", Connection="close")
+            self.close_connection = True
+        elif p == "/empty": self.answer(204, b"")
+        elif p == "/health": self.answer(200)
+        else: self.answer(404)
+ThreadingHTTPServer(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever()
+'
+"""
 ACCEPTANCE_KEYS = {"schema_version", "total", "passed", "failed", "errored", "skipped", "duration_s", "tests"}
 TEST_KEYS = {"id", "requirements", "tags", "status", "duration_s", "message"}
 
@@ -508,6 +542,24 @@ class PerfTests(TmpCase):
             self.assertIsNone(errs["p50_ms"])
             ok404 = perf.http_load(srv, "GET", "/missing", concurrency=1, duration_s=0.2, ok_status=[404])
             self.assertEqual(ok404["errors"], 0)
+
+    def test_http_load_processes(self):
+        """Several client processes: every index once, answers of all kinds, one clock."""
+        s = Subject(make_subject(self.tmp, LOAD_SERVER, {"kind": "http"}))
+        with mock.patch.dict(os.environ, {"HARNESS_LOAD_PROCESSES": "3"}), s.server(timeout=20) as srv:
+            r = perf.http_load(srv, "GET", lambda i: f"/once/{i}", concurrency=7, duration_s=20, max_requests=300)
+            self.assertEqual((r["requests"], r["errors"], r["processes"]), (300, 0, 3), r["error_samples"])
+            for path in ("/chunked", "/close", "/empty"):
+                r = perf.http_load(srv, "GET", path, concurrency=4, duration_s=20, max_requests=40)
+                self.assertEqual((r["requests"], r["errors"]), (40, 0), (path, r["error_samples"]))
+            r = perf.http_load(srv, "POST", "/echo", json=lambda i: {"i": i}, concurrency=12, duration_s=1, rate=100)
+            self.assertEqual((r["requests"], r["errors"]), (100, 0), r["error_samples"])
+            self.assertLess(r["duration_s"], 2)
+            r = perf.http_load(srv, "GET", "/missing", concurrency=3, duration_s=20, max_requests=9)
+            self.assertEqual((r["errors"], r["status_counts"]), (9, {"404": 9}))
+        with mock.patch.dict(os.environ, {"HARNESS_LOAD_PROCESSES": ""}):
+            self.assertTrue(1 <= perf.load_processes(16) <= 8)
+            self.assertEqual(perf.load_processes(1), 1)
 
     def test_http_load_fixed_rate(self):
         """Open loop: the same number of requests whatever the server's speed, at the target rate."""

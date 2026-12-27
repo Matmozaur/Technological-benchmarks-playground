@@ -13,7 +13,7 @@ contract, update ARCHITECTURE.md, the code and the tests in the same change.
 | `../.claude/agents/bench-builder.md`, `bench-qa-evaluator.md` | The only two benchmark subagents. Guard role in their frontmatter |
 | `../.claude/skills/bench-builder-*`, `bench-qa-*` | Toolkits preloaded into those agents (`skills:` frontmatter) |
 | `../.claude/hooks/bench_guard.py` | Information barriers (roles `builder`, `qa`) |
-| `agentic_bench/` | Helper, Python ≥3.11 **stdlib only**, never calls a model. `workflow.py` = the steps, `cli.py` = JSON commands, `layout.py` = all run paths, `compare.py` → `results.json`, `report.py` + `charts.py` → report and SVG charts |
+| `agentic_bench/` | Helper, Python ≥3.11 **stdlib only**, never calls a model. `workflow.py` = the steps, `cli.py` = JSON commands, `layout.py` = all run paths, `compare.py` → `results.json`, `spread.py` → repeated runs, `report.py` + `charts.py` → report and SVG charts |
 | `prompts/` | `builder.md`, `qa.md` brief templates (`{{PLACEHOLDER}}`, see `prompts/README.md`) |
 | `rubric/` | `rubric.toml` (the four QA criteria), `RUBRIC.md` (QA anchors) |
 | `harness_lib/` | Shared black-box harness library, copied into every harness run |
@@ -56,6 +56,7 @@ python3 -m unittest tests.test_workflow -v       # a single module
 python3 -m agentic_bench doctor                  # environment check
 python3 -m agentic_bench finalize <run_id>       # regenerate results.json and the report for free
 python3 -m agentic_bench remeasure <run_id>      # tokens, cost, LOC again (then finalize), free
+python3 -m agentic_bench spread <series>         # median and range over repeated runs, free
 ```
 
 * Changing metrics or charts: edit `agentic_bench/compare.py`, `report.py` or

@@ -55,6 +55,13 @@ class SiteTest(unittest.TestCase):
         link = '<p><a href="../../index.html" style="color:inherit">← All benchmark runs</a></p>'
         self.assertEqual(page.replace(link, ""), (src / "report.html").read_text())   # as it is
 
+    def test_old_harness_caveat_names_only_old_runs(self):
+        run = lambda i, h: {"id": i, "results": {"harness_sha256": h} if h else {}}  # noqa: E731
+        text = build.old_harness_html([run("old", None), run("new", ["ab"])])
+        self.assertIn("<code>old</code>", text)
+        self.assertNotIn("<code>new</code>", text)
+        self.assertEqual(build.old_harness_html([run("new", ["ab"])]), "")
+
     def test_removed_run_disappears(self):
         write_run(self.pub, "r1", {"go": 9.0})
         build.build(self.pub, self.site)

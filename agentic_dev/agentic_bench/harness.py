@@ -1,7 +1,7 @@
 """Clean rebuild + shared harness for one technology (docs/ARCHITECTURE.md §7). No model.
 
 In `work/<run>/qa/<tech>/`:
-  subject/          fresh copy of the delivered workspace (no build outputs, no .git, no .claude)
+  subject/          fresh copy of the delivered workspace (nothing .gitignore names, no build outputs, .git or .claude)
   harness/          the spec's harness plus a fresh copy of harness_lib
   harness_results/  build.log, test.log, acceptance.json, perf.json, summary.json
 Steps: scripts/build.sh, scripts/test.sh, then (if the build worked) the shared
@@ -11,6 +11,7 @@ first: `run_harness` then stops after the tests, and `run_adapted` runs the suit
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import signal
@@ -31,6 +32,15 @@ def prepare_harness_dir(src: Path, dst: Path) -> None:
     if lib.exists():
         shutil.rmtree(lib)
     shutil.copytree(_config.HARNESS_LIB, lib, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+
+
+def harness_sha256(harness: Path) -> str:
+    """Fingerprint of a prepared harness (spec suites + harness_lib), so that results measured
+    by different versions are never taken for repeats of each other."""
+    h = hashlib.sha256()
+    for f in sorted(p for p in harness.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
+        h.update(f.relative_to(harness).as_posix().encode() + b"\0" + hashlib.sha256(f.read_bytes()).digest())
+    return h.hexdigest()
 
 
 def run_step(cmd: list[str], cwd: Path, timeout_min: float, log: Path, env: dict | None = None) -> dict:
@@ -96,6 +106,7 @@ def run_harness(cfg: dict, layout, tech: str, harness_src: Path) -> dict:
     else:
         util.copy_subject(workspace, subject)
         prepare_harness_dir(harness_src, harness)
+        summary["harness_sha256"] = harness_sha256(harness)
         t = lambda k: float(get(cfg, f"harness.{k}_timeout_minutes", 20))  # noqa: E731
         for key, script in (("build", "build.sh"), ("tests", "test.sh")):
             if (subject / "scripts" / script).is_file():
@@ -122,6 +133,7 @@ def run_adapted(cfg: dict, layout, tech: str, harness_src: Path) -> dict:
     results = qa / "harness_results"
     summary = util.read_json(results / "summary.json")
     prepare_harness_dir(harness_src, qa / "harness")      # pristine, whatever the evaluator did to it
+    summary["harness_sha256"] = harness_sha256(qa / "harness")
     for stale in ("acceptance.json", "perf.json", "perf_details.json"):
         (results / stale).unlink(missing_ok=True)
     shutil.copy2(qa / "adapter.py", results / "adapter.py")

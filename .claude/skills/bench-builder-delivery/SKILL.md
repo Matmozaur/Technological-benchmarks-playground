@@ -6,8 +6,8 @@ description: The delivery every agentic_bench build must leave in its workspace 
 # Delivery
 
 QA copies your workspace (without `.git`, `.claude`, `node_modules`, `.venv`,
-`venv`, `__pycache__`, top-level `target`, `build`, `dist`, `out`) to another
-path, runs `bash scripts/build.sh`, `bash scripts/test.sh`, then drives the
+`venv`, `__pycache__`, top-level `target`, `build`, `dist`, `out`, and everything
+your `.gitignore` names) to another path, runs `bash scripts/build.sh`, `bash scripts/test.sh`, then drives the
 program only through `bash scripts/run.sh`.
 
 ## Templates

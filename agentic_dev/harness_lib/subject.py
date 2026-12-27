@@ -31,6 +31,7 @@ __all__ = [
 ]
 
 DEFAULT_RUN = "scripts/run.sh"
+READY_POLL_S = 0.005    # how often a starting server is checked: the resolution of startup_s
 DEFAULT_MAX_OUTPUT = 128 * 1024 * 1024  # bytes kept per stream; the rest is drained and dropped
 
 # Directory that contains the harness_lib package (= the harness dir when the
@@ -493,7 +494,7 @@ class Server:
             if time.monotonic() >= deadline:
                 raise ServerStartError(
                     f"server not ready after {timeout:g}s (last check: {last})\n{self._tail()}")
-            time.sleep(0.1)
+            time.sleep(READY_POLL_S)
 
     def alive(self) -> bool:
         return self.proc.poll() is None
