@@ -8,7 +8,8 @@ which Claude Code shows to Claude) any edit whose target lies inside
   * a suite's ``results/`` directory (``<suite>/results/**`` e.g.
     core_language/results/**, the repo-root ``results/`` and legacy ``old/**/results/``),
     the output of every suite runner, or
-  * ``agentic_dev/runs/**`` (agentic benchmark runs: builds, QA scorecards, scores).
+  * ``agentic_dev/runs/**`` (agentic benchmark runs: builds, QA scorecards, scores) or
+    ``website/published/**`` (the copies of runs shown on the website).
 
 Everything else is allowed (exit 0). Paths are resolved relative to the event's
 ``cwd`` and symlinks are followed. Paths outside the repo are always allowed.
@@ -22,7 +23,7 @@ import os
 import sys
 
 PROTECTED_DIR_NAMES = {"results"}          # any directory component with this name
-PROTECTED_PREFIXES = [("agentic_dev", "runs")]  # repo-relative path prefixes
+PROTECTED_PREFIXES = [("agentic_dev", "runs"), ("website", "published")]  # repo-relative path prefixes
 
 
 def repo_root(event):

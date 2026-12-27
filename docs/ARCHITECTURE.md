@@ -68,6 +68,7 @@ flowchart LR
 | [.claude/skills/](../.claude/skills/) | Project skills: workflows, checklists, subagent toolkits |
 | [.claude/agents/](../.claude/agents/) | Benchmark subagents and the fairness reviewer |
 | [.claude/hooks/](../.claude/hooks/) | `protect_results.py`, `bench_guard.py` |
+| [website/](../website/) | Static site of the published agentic_dev runs, deployed to the `gh-pages` branch |
 | [tools/bench_mcp/](../tools/bench_mcp/) | `bench-results` MCP server and its tests |
 | [old/](../old/) | Legacy REST API comparison, frozen |
 

@@ -163,7 +163,8 @@ regenerates the report for free.
 | `runs/<id>/report.html`, `report.md`, `charts/` | The report with charts |
 | `work/<id>/` | Agent workspaces, QA copies, briefs |
 
-Both trees are gitignored.
+Both trees are gitignored. To show a finalized run on the public website, see
+[../website/README.md](../website/README.md).
 
 ## Limitations
 

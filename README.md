@@ -32,6 +32,12 @@ development**, as a Claude Code workflow run from this repository:
 See [agentic_dev/README.md](agentic_dev/README.md). An HTML overview and user manual can be
 generated locally as `MANUAL.html` (gitignored).
 
+### [website](website/)
+
+The public site with the agentic_dev results, rankings and run reports:
+<https://matmozaur.github.io/Technological-benchmarks-playground/>. It shows only the runs copied
+into `website/published/`. See [website/README.md](website/README.md).
+
 ### old
 
 Legacy REST API framework comparison (wrk-based); kept for reference.

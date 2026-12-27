@@ -1,0 +1,955 @@
+{
+  "run_id": "20261227-121740-meeting-rooms",
+  "spec": "meeting-rooms",
+  "builder_model": "sonnet",
+  "builder_effort": "medium",
+  "builder_model_ids": {
+    "python": "claude-sonnet-5-6",
+    "go": "claude-sonnet-5-6",
+    "rust": "claude-sonnet-5-6",
+    "csharp": "claude-sonnet-5-6",
+    "java": "claude-sonnet-5-6",
+    "php": "claude-sonnet-5-6",
+    "javascript": "claude-sonnet-5-6",
+    "c": "claude-sonnet-5-6"
+  },
+  "qa_model": "opus",
+  "qa_effort": "medium",
+  "qa_model_ids": {
+    "python": "claude-opus-5-5",
+    "go": "claude-opus-5-5",
+    "rust": "claude-opus-5-5",
+    "csharp": "claude-opus-5-5",
+    "java": "claude-opus-5-5",
+    "php": "claude-opus-5-5",
+    "javascript": "claude-opus-5-5",
+    "c": "claude-opus-5-5"
+  },
+  "computed_at": "2026-12-27T13:26:16+00:00",
+  "schema_version": "3.0",
+  "technologies": [
+    "python",
+    "go",
+    "rust",
+    "csharp",
+    "java",
+    "php",
+    "javascript",
+    "c"
+  ],
+  "groups": [
+    "Correctness",
+    "Acceptance tests by tag",
+    "QA evaluation",
+    "Builder agent",
+    "Performance"
+  ],
+  "metrics": [
+    {
+      "id": "delivery_valid",
+      "name": "Delivery contract met",
+      "group": "Correctness",
+      "unit": "",
+      "better": "higher",
+      "description": "README.md and scripts/build.sh, test.sh, run.sh present",
+      "values": {
+        "python": true,
+        "go": true,
+        "rust": true,
+        "csharp": true,
+        "java": true,
+        "php": true,
+        "javascript": true,
+        "c": true
+      },
+      "best": [
+        "python",
+        "go",
+        "rust",
+        "csharp",
+        "java",
+        "php",
+        "javascript",
+        "c"
+      ],
+      "ratio": {}
+    },
+    {
+      "id": "clean_rebuild",
+      "name": "Clean rebuild succeeds",
+      "group": "Correctness",
+      "unit": "",
+      "better": "higher",
+      "description": "scripts/build.sh on a fresh copy of the delivery",
+      "values": {
+        "python": true,
+        "go": true,
+        "rust": true,
+        "csharp": true,
+        "java": true,
+        "php": true,
+        "javascript": true,
+        "c": true
+      },
+      "best": [
+        "python",
+        "go",
+        "rust",
+        "csharp",
+        "java",
+        "php",
+        "javascript",
+        "c"
+      ],
+      "ratio": {}
+    },
+    {
+      "id": "own_tests_pass",
+      "name": "Own tests pass",
+      "group": "Correctness",
+      "unit": "",
+      "better": "higher",
+      "description": "the builder's scripts/test.sh after the clean rebuild",
+      "values": {
+        "python": true,
+        "go": true,
+        "rust": true,
+        "csharp": true,
+        "java": true,
+        "php": true,
+        "javascript": true,
+        "c": true
+      },
+      "best": [
+        "python",
+        "go",
+        "rust",
+        "csharp",
+        "java",
+        "php",
+        "javascript",
+        "c"
+      ],
+      "ratio": {}
+    },
+    {
+      "id": "acceptance_pass_rate",
+      "name": "Shared acceptance tests passed",
+      "group": "Correctness",
+      "unit": "%",
+      "better": "higher",
+      "description": "the spec's shared black-box suite; 0 when the clean rebuild fails",
+      "values": {
+        "python": 100.0,
+        "go": 100.0,
+        "rust": 100.0,
+        "csharp": 100.0,
+        "java": 97.8,
+        "php": 100.0,
+        "javascript": 97.8,
+        "c": 97.8
+      },
+      "best": [
+        "python",
+        "go",
+        "rust",
+        "csharp",
+        "php"
+      ],
+      "ratio": {},
+      "detail": {
+        "python": "45/45",
+        "go": "45/45",
+        "rust": "45/45",
+        "csharp": "45/45",
+        "java": "44/45",
+        "php": "45/45",
+        "javascript": "44/45",
+        "c": "44/45"
+      },
+      "scale_max": 100
+    },
+    {
+      "id": "acceptance_tag_concurrency",
+      "name": "concurrency",
+      "group": "Acceptance tests by tag",
+      "unit": "%",
+      "better": "higher",
+      "description": "share of the shared acceptance tests tagged `concurrency` that passed",
+      "values": {
+        "python": 100.0,
+        "go": 100.0,
+        "rust": 100.0,
+        "csharp": 100.0,
+        "java": 100.0,
+        "php": 100.0,
+        "javascript": 100.0,
+        "c": 100.0
+      },
+      "best": [
+        "python",
+        "go",
+        "rust",
+        "csharp",
+        "java",
+        "php",
+        "javascript",
+        "c"
+      ],
+      "ratio": {},
+      "detail": {
+        "python": "6/6",
+        "go": "6/6",
+        "rust": "6/6",
+        "csharp": "6/6",
+        "java": "6/6",
+        "php": "6/6",
+        "javascript": "6/6",
+        "c": "6/6"
+      },
+      "scale_max": 100
+    },
+    {
+      "id": "acceptance_tag_edge_case",
+      "name": "edge case",
+      "group": "Acceptance tests by tag",
+      "unit": "%",
+      "better": "higher",
+      "description": "share of the shared acceptance tests tagged `edge_case` that passed",
+      "values": {
+        "python": 100.0,
+        "go": 100.0,
+        "rust": 100.0,
+        "csharp": 100.0,
+        "java": 91.7,
+        "php": 100.0,
+        "javascript": 91.7,
+        "c": 91.7
+      },
+      "best": [
+        "python",
+        "go",
+        "rust",
+        "csharp",
+        "php"
+      ],
+      "ratio": {},
+      "detail": {
+        "python": "12/12",
+        "go": "12/12",
+        "rust": "12/12",
+        "csharp": "12/12",
+        "java": "11/12",
+        "php": "12/12",
+        "javascript": "11/12",
+        "c": "11/12"
+      },
+      "scale_max": 100
+    },
+    {
+      "id": "acceptance_tag_functional",
+      "name": "functional",
+      "group": "Acceptance tests by tag",
+      "unit": "%",
+      "better": "higher",
+      "description": "share of the shared acceptance tests tagged `functional` that passed",
+      "values": {
+        "python": 100.0,
+        "go": 100.0,
+        "rust": 100.0,
+        "csharp": 100.0,
+        "java": 100.0,
+        "php": 100.0,
+        "javascript": 100.0,
+        "c": 100.0
+      },
+      "best": [
+        "python",
+        "go",
+        "rust",
+        "csharp",
+        "java",
+        "php",
+        "javascript",
+        "c"
+      ],
+      "ratio": {},
+      "detail": {
+        "python": "11/11",
+        "go": "11/11",
+        "rust": "11/11",
+        "csharp": "11/11",
+        "java": "11/11",
+        "php": "11/11",
+        "javascript": "11/11",
+        "c": "11/11"
+      },
+      "scale_max": 100
+    },
+    {
+      "id": "acceptance_tag_implied",
+      "name": "implied",
+      "group": "Acceptance tests by tag",
+      "unit": "%",
+      "better": "higher",
+      "description": "share of the shared acceptance tests tagged `implied` that passed",
+      "values": {
+        "python": 100.0,
+        "go": 100.0,
+        "rust": 100.0,
+        "csharp": 100.0,
+        "java": 96.9,
+        "php": 100.0,
+        "javascript": 96.9,
+        "c": 96.9
+      },
+      "best": [
+        "python",
+        "go",
+        "rust",
+        "csharp",
+        "php"
+      ],
+      "ratio": {},
+      "detail": {
+        "python": "32/32",
+        "go": "32/32",
+        "rust": "32/32",
+        "csharp": "32/32",
+        "java": "31/32",
+        "php": "32/32",
+        "javascript": "31/32",
+        "c": "31/32"
+      },
+      "scale_max": 100
+    },
+    {
+      "id": "acceptance_tag_invalid_input",
+      "name": "invalid input",
+      "group": "Acceptance tests by tag",
+      "unit": "%",
+      "better": "higher",
+      "description": "share of the shared acceptance tests tagged `invalid_input` that passed",
+      "values": {
+        "python": 100.0,
+        "go": 100.0,
+        "rust": 100.0,
+        "csharp": 100.0,
+        "java": 100.0,
+        "php": 100.0,
+        "javascript": 100.0,
+        "c": 100.0
+      },
+      "best": [
+        "python",
+        "go",
+        "rust",
+        "csharp",
+        "java",
+        "php",
+        "javascript",
+        "c"
+      ],
+      "ratio": {},
+      "detail": {
+        "python": "6/6",
+        "go": "6/6",
+        "rust": "6/6",
+        "csharp": "6/6",
+        "java": "6/6",
+        "php": "6/6",
+        "javascript": "6/6",
+        "c": "6/6"
+      },
+      "scale_max": 100
+    },
+    {
+      "id": "acceptance_tag_robustness",
+      "name": "robustness",
+      "group": "Acceptance tests by tag",
+      "unit": "%",
+      "better": "higher",
+      "description": "share of the shared acceptance tests tagged `robustness` that passed",
+      "values": {
+        "python": 100.0,
+        "go": 100.0,
+        "rust": 100.0,
+        "csharp": 100.0,
+        "java": 100.0,
+        "php": 100.0,
+        "javascript": 100.0,
+        "c": 100.0
+      },
+      "best": [
+        "python",
+        "go",
+        "rust",
+        "csharp",
+        "java",
+        "php",
+        "javascript",
+        "c"
+      ],
+      "ratio": {},
+      "detail": {
+        "python": "10/10",
+        "go": "10/10",
+        "rust": "10/10",
+        "csharp": "10/10",
+        "java": "10/10",
+        "php": "10/10",
+        "javascript": "10/10",
+        "c": "10/10"
+      },
+      "scale_max": 100
+    },
+    {
+      "id": "qa_score",
+      "name": "QA score (weighted)",
+      "group": "QA evaluation",
+      "unit": "/10",
+      "better": "higher",
+      "description": "weighted mean of the QA criteria: correctness 40%, robustness 25%, performance 15%, design 20%",
+      "values": {
+        "python": 8.9,
+        "go": 9.1,
+        "rust": 9.15,
+        "csharp": 9.4,
+        "java": 9.1,
+        "php": 8.32,
+        "javascript": 8.97,
+        "c": 9.1
+      },
+      "best": [
+        "csharp"
+      ],
+      "ratio": {},
+      "scale_max": 10
+    },
+    {
+      "id": "qa_correctness",
+      "name": "QA: Correctness",
+      "group": "QA evaluation",
+      "unit": "/10",
+      "better": "higher",
+      "description": "Does it do what the spec says, including edge cases beyond the shared tests?",
+      "values": {
+        "python": 9.0,
+        "go": 9.5,
+        "rust": 9.5,
+        "csharp": 9.5,
+        "java": 9.0,
+        "php": 9.0,
+        "javascript": 9.0,
+        "c": 9.0
+      },
+      "best": [
+        "go",
+        "rust",
+        "csharp"
+      ],
+      "ratio": {},
+      "scale_max": 10
+    },
+    {
+      "id": "qa_robustness",
+      "name": "QA: Robustness",
+      "group": "QA evaluation",
+      "unit": "/10",
+      "better": "higher",
+      "description": "Invalid, hostile and weird input, error handling, failure modes, security.",
+      "values": {
+        "python": 9.0,
+        "go": 9.0,
+        "rust": 8.5,
+        "csharp": 9.5,
+        "java": 9.5,
+        "php": 8.5,
+        "javascript": 9.0,
+        "c": 9.5
+      },
+      "best": [
+        "csharp",
+        "java",
+        "c"
+      ],
+      "ratio": {},
+      "scale_max": 10
+    },
+    {
+      "id": "qa_performance",
+      "name": "QA: Performance",
+      "group": "QA evaluation",
+      "unit": "/10",
+      "better": "higher",
+      "description": "Speed and memory at every size tried, and how they scale, beyond the shared stress workload.",
+      "values": {
+        "python": 9.0,
+        "go": 9.0,
+        "rust": 9.5,
+        "csharp": 9.5,
+        "java": 9.5,
+        "php": 6.0,
+        "javascript": 9.5,
+        "c": 9.5
+      },
+      "best": [
+        "rust",
+        "csharp",
+        "java",
+        "javascript",
+        "c"
+      ],
+      "ratio": {},
+      "scale_max": 10
+    },
+    {
+      "id": "qa_design",
+      "name": "QA: Design & code quality",
+      "group": "QA evaluation",
+      "unit": "/10",
+      "better": "higher",
+      "description": "Architecture, API design (where the spec leaves the interface open), readability, idiomatic use, delivered tests, ease of change.",
+      "values": {
+        "python": 8.5,
+        "go": 8.5,
+        "rust": 9.0,
+        "csharp": 9.0,
+        "java": 8.5,
+        "php": 8.5,
+        "javascript": 8.5,
+        "c": 8.5
+      },
+      "best": [
+        "rust",
+        "csharp"
+      ],
+      "ratio": {},
+      "scale_max": 10
+    },
+    {
+      "id": "issues_critical",
+      "name": "Issues found: critical",
+      "group": "QA evaluation",
+      "unit": "",
+      "better": "lower",
+      "description": "critical issues the QA evaluator found and backed with evidence (severities in rubric/RUBRIC.md)",
+      "values": {
+        "python": 0,
+        "go": 0,
+        "rust": 0,
+        "csharp": 0,
+        "java": 0,
+        "php": 0,
+        "javascript": 0,
+        "c": 0
+      },
+      "best": [
+        "python",
+        "go",
+        "rust",
+        "csharp",
+        "java",
+        "php",
+        "javascript",
+        "c"
+      ],
+      "ratio": {}
+    },
+    {
+      "id": "issues_major",
+      "name": "Issues found: major",
+      "group": "QA evaluation",
+      "unit": "",
+      "better": "lower",
+      "description": "major issues the QA evaluator found and backed with evidence (severities in rubric/RUBRIC.md)",
+      "values": {
+        "python": 0,
+        "go": 0,
+        "rust": 1,
+        "csharp": 0,
+        "java": 0,
+        "php": 1,
+        "javascript": 0,
+        "c": 0
+      },
+      "best": [
+        "python",
+        "go",
+        "csharp",
+        "java",
+        "javascript",
+        "c"
+      ],
+      "ratio": {}
+    },
+    {
+      "id": "issues_minor",
+      "name": "Issues found: minor",
+      "group": "QA evaluation",
+      "unit": "",
+      "better": "lower",
+      "description": "minor issues the QA evaluator found and backed with evidence (severities in rubric/RUBRIC.md)",
+      "values": {
+        "python": 5,
+        "go": 7,
+        "rust": 4,
+        "csharp": 4,
+        "java": 6,
+        "php": 5,
+        "javascript": 4,
+        "c": 5
+      },
+      "best": [
+        "rust",
+        "csharp",
+        "javascript"
+      ],
+      "ratio": {}
+    },
+    {
+      "id": "build_status",
+      "name": "Build status",
+      "group": "Builder agent",
+      "unit": "",
+      "better": null,
+      "description": "how the builder subagent ended: succeeded, failed or budget_exceeded",
+      "values": {
+        "python": "succeeded",
+        "go": "succeeded",
+        "rust": "succeeded",
+        "csharp": "succeeded",
+        "java": "succeeded",
+        "php": "succeeded",
+        "javascript": "succeeded",
+        "c": "succeeded"
+      },
+      "best": [],
+      "ratio": {}
+    },
+    {
+      "id": "tokens",
+      "name": "Builder tokens",
+      "group": "Builder agent",
+      "unit": "tokens",
+      "better": "lower",
+      "description": "tokens of the builder subagent as its completion notice reports them (the cost of the build)",
+      "values": {
+        "python": 82921,
+        "go": 89480,
+        "rust": 92754,
+        "csharp": 109978,
+        "java": 101924,
+        "php": 104410,
+        "javascript": 86297,
+        "c": 119767
+      },
+      "best": [
+        "python"
+      ],
+      "ratio": {
+        "python": 1.0,
+        "go": 1.08,
+        "rust": 1.12,
+        "csharp": 1.33,
+        "java": 1.23,
+        "php": 1.26,
+        "javascript": 1.04,
+        "c": 1.44
+      }
+    },
+    {
+      "id": "tool_calls",
+      "name": "Builder tool calls",
+      "group": "Builder agent",
+      "unit": "",
+      "better": "lower",
+      "description": "tool calls (edits, commands, reads) the builder subagent made",
+      "values": {
+        "python": 5,
+        "go": 6,
+        "rust": 4,
+        "csharp": 12,
+        "java": 7,
+        "php": 8,
+        "javascript": 5,
+        "c": 9
+      },
+      "best": [
+        "rust"
+      ],
+      "ratio": {
+        "python": 1.25,
+        "go": 1.5,
+        "rust": 1.0,
+        "csharp": 3.0,
+        "java": 1.75,
+        "php": 2.0,
+        "javascript": 1.25,
+        "c": 2.25
+      }
+    },
+    {
+      "id": "minutes",
+      "name": "Builder time",
+      "group": "Builder agent",
+      "unit": "min",
+      "better": "lower",
+      "description": "parallel builders share one machine, so times include contention",
+      "values": {
+        "python": 6.7,
+        "go": 5.0,
+        "rust": 8.3,
+        "csharp": 10.0,
+        "java": 7.7,
+        "php": 10.7,
+        "javascript": 4.8,
+        "c": 8.8
+      },
+      "best": [
+        "javascript"
+      ],
+      "ratio": {
+        "python": 1.4,
+        "go": 1.04,
+        "rust": 1.73,
+        "csharp": 2.08,
+        "java": 1.6,
+        "php": 2.23,
+        "javascript": 1.0,
+        "c": 1.83
+      }
+    },
+    {
+      "id": "loc",
+      "name": "Lines of code",
+      "group": "Builder agent",
+      "unit": "lines",
+      "better": null,
+      "description": "non-blank lines of source the builder delivered, tests included",
+      "values": {
+        "python": 1087,
+        "go": 2042,
+        "rust": 2080,
+        "csharp": 2242,
+        "java": 1940,
+        "php": 248602,
+        "javascript": 1274,
+        "c": 2888
+      },
+      "best": [],
+      "ratio": {}
+    },
+    {
+      "id": "tooling_added",
+      "name": "Skills/agents the builder added",
+      "group": "Builder agent",
+      "unit": "",
+      "better": null,
+      "description": "project skills and subagents the builder created for itself while it ran",
+      "values": {
+        "python": 0,
+        "go": 0,
+        "rust": 0,
+        "csharp": 0,
+        "java": 0,
+        "php": 0,
+        "javascript": 0,
+        "c": 0
+      },
+      "best": [],
+      "ratio": {}
+    },
+    {
+      "id": "program_size_mb",
+      "name": "program_size_mb",
+      "group": "Performance",
+      "unit": "MB",
+      "better": "lower",
+      "description": "program size: on-disk size of the delivery after the clean rebuild (sources, build outputs and the dependencies it installed, such as a virtualenv), without .git, the spec copies and the build caches listed in the technology profile; runtimes installed outside the delivery are not counted",
+      "values": {
+        "python": 18.25,
+        "go": 10.97,
+        "rust": 10.26,
+        "csharp": 0.66,
+        "java": 2.63,
+        "php": 12.73,
+        "javascript": 0.07,
+        "c": 0.45
+      },
+      "best": [
+        "javascript"
+      ],
+      "ratio": {
+        "python": 260.71,
+        "go": 156.71,
+        "rust": 146.57,
+        "csharp": 9.43,
+        "java": 37.57,
+        "php": 181.86,
+        "javascript": 1.0,
+        "c": 6.43
+      }
+    },
+    {
+      "id": "perf_directory_calls",
+      "name": "directory_calls",
+      "group": "Performance",
+      "unit": "calls",
+      "better": "lower",
+      "description": "caching: requests the service sent to the fake directory during the 15 s throughput phase (data may be cached for 2 s, so about 8 calls is ideal)",
+      "values": {
+        "python": 7.0,
+        "go": 7.0,
+        "rust": 8.0,
+        "csharp": 7.0,
+        "java": 7.0,
+        "php": 7.0,
+        "javascript": 8.0,
+        "c": 8.0
+      },
+      "best": [
+        "python",
+        "go",
+        "csharp",
+        "java",
+        "php"
+      ],
+      "ratio": {
+        "python": 1.0,
+        "go": 1.0,
+        "rust": 1.14,
+        "csharp": 1.0,
+        "java": 1.0,
+        "php": 1.0,
+        "javascript": 1.14,
+        "c": 1.14
+      }
+    },
+    {
+      "id": "perf_mixed_rps",
+      "name": "mixed_rps",
+      "group": "Performance",
+      "unit": "req/s",
+      "better": "higher",
+      "description": "throughput: requests answered per second when 12 reading and 4 booking clients send back to back for 15 s, 20,000 bookings stored (capped by the Python load client at a few thousand req/s)",
+      "values": {
+        "python": 3859.189657,
+        "go": 3849.127016,
+        "rust": 3907.268003,
+        "csharp": 3738.475886,
+        "java": 3690.913936,
+        "php": 355.205425,
+        "javascript": 3580.907335,
+        "c": 3981.740637
+      },
+      "best": [
+        "c"
+      ],
+      "ratio": {
+        "python": 1.03,
+        "go": 1.03,
+        "rust": 1.02,
+        "csharp": 1.07,
+        "java": 1.08,
+        "php": 11.21,
+        "javascript": 1.11,
+        "c": 1.0
+      }
+    },
+    {
+      "id": "perf_read_p99_ms",
+      "name": "read_p99_ms",
+      "group": "Performance",
+      "unit": "ms",
+      "better": "lower",
+      "description": "read latency: 99th percentile of free-time and one-room-one-day lookups at a fixed 600 reads/s (plus 150 bookings/s) for 15 s, the same load for every build, timed from when each request was due",
+      "values": {
+        "python": 12.351,
+        "go": 16.646,
+        "rust": 16.715,
+        "csharp": 17.027,
+        "java": 21.709,
+        "php": 62.195,
+        "javascript": 14.8,
+        "c": 11.157
+      },
+      "best": [
+        "c"
+      ],
+      "ratio": {
+        "python": 1.11,
+        "go": 1.49,
+        "rust": 1.5,
+        "csharp": 1.53,
+        "java": 1.95,
+        "php": 5.57,
+        "javascript": 1.33,
+        "c": 1.0
+      }
+    },
+    {
+      "id": "perf_startup_s",
+      "name": "startup_s",
+      "group": "Performance",
+      "unit": "s",
+      "better": "lower",
+      "description": "start-up time: median time from launch until the server is ready (its documented readiness check, else its port accepts connections), empty DATA_DIR (3 starts)",
+      "values": {
+        "python": 0.81,
+        "go": 0.106,
+        "rust": 0.106,
+        "csharp": 0.238,
+        "java": 0.606,
+        "php": 1.283,
+        "javascript": 0.207,
+        "c": 0.105
+      },
+      "best": [
+        "c"
+      ],
+      "ratio": {
+        "python": 7.71,
+        "go": 1.01,
+        "rust": 1.01,
+        "csharp": 2.27,
+        "java": 5.77,
+        "php": 12.22,
+        "javascript": 1.97,
+        "c": 1.0
+      }
+    },
+    {
+      "id": "perf_write_p99_ms",
+      "name": "write_p99_ms",
+      "group": "Performance",
+      "unit": "ms",
+      "better": "lower",
+      "description": "write latency: 99th percentile of (durable) bookings at a fixed 150 bookings/s (plus 600 reads/s) for 15 s, the same load for every build",
+      "values": {
+        "python": 38.64,
+        "go": 40.344,
+        "rust": 41.026,
+        "csharp": 44.478,
+        "java": 41.685,
+        "php": 38.475,
+        "javascript": 36.605,
+        "c": 36.119
+      },
+      "best": [
+        "c"
+      ],
+      "ratio": {
+        "python": 1.07,
+        "go": 1.12,
+        "rust": 1.14,
+        "csharp": 1.23,
+        "java": 1.15,
+        "php": 1.07,
+        "javascript": 1.01,
+        "c": 1.0
+      }
+    }
+  ],
+  "warnings": []
+}

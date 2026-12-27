@@ -12,7 +12,9 @@ as /tmp, toolchain caches and system directories, are not restricted here):
     builder   its own agentic_dev/work/<run>/builds/<tech>/   (read + write)
     qa        its own agentic_dev/work/<run>/qa/<tech>/       (read + write)
 
-agentic_dev/runs/ (the measured outputs) is off limits to every benchmark agent.
+agentic_dev/runs/ (the measured outputs) and the website's copies of them
+(website/published/, website/_site/, the gh-pages branch) are off limits to every
+benchmark agent.
 
 Every role may also read .claude/skills/ (the toolkit skills and their scripts) and
 agentic_dev/harness_lib/. Nobody may write anywhere else in the repo.
@@ -42,7 +44,8 @@ ROLES = ("builder", "qa")
 FILE_KEYS = ("file_path", "path", "notebook_path")
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 RUN_PATH = re.compile(r"agentic_dev/work/([A-Za-z0-9._-]+)(?:/([a-z]+)(?:/([A-Za-z0-9._+-]+))?)?")
-OUTPUTS = "agentic_dev/runs"
+OUTPUTS = ("agentic_dev/runs", "website/published", "website/_site", "gh-pages",
+           "github.io/Technological-benchmarks-playground")
 # Names a builder must never reference, in any tool call.
 BUILDER_FORBIDDEN = ("agentic_dev/specs", "agentic_dev/rubric", "RUBRIC.md", "scorecard", "harness_results",
                      "run_acceptance", "run_perf")
@@ -154,8 +157,9 @@ def check_file(role: str, claim: dict, rel: str, write: bool) -> None:
 
 def check_text(role: str, claim: dict, text: str) -> None:
     """A Bash command or a search pattern: scan it for repo paths and names."""
-    if OUTPUTS in text:
-        raise Deny("agentic_dev/runs/ holds the measured outputs and is off limits to benchmark agents")
+    for name in OUTPUTS:
+        if name in text:
+            raise Deny(f"{name} holds measured outputs and is off limits to benchmark agents")
     if role == "builder":
         for word in BUILDER_FORBIDDEN:
             if word in text:

@@ -1,0 +1,217 @@
+{
+  "schema_version": "2.0",
+  "run_id": "20261227-121740-meeting-rooms",
+  "created_at": "2026-12-27T11:17:41+00:00",
+  "spec": {
+    "name": "meeting-rooms",
+    "kind": "http",
+    "requirements": [
+      {
+        "id": "FR-1",
+        "priority": "MUST",
+        "text": "See the rooms, and when a room is still free on a given day."
+      },
+      {
+        "id": "FR-2",
+        "priority": "MUST",
+        "text": "Book a room, look a booking up again, cancel it, and see what is booked in a period, for one room or for all of them."
+      },
+      {
+        "id": "FR-3",
+        "priority": "MUST",
+        "text": "A room is never double-booked."
+      },
+      {
+        "id": "FR-4",
+        "priority": "MUST",
+        "text": "Once we have confirmed something to a client, it stays that way, even if the server is killed a moment later."
+      },
+      {
+        "id": "FR-5",
+        "priority": "SHOULD",
+        "text": "A client that doesn't know whether its booking went through can safely send it again."
+      },
+      {
+        "id": "FR-6",
+        "priority": "MUST",
+        "text": "Go easy on the directory, and don't let its bad days become our users' bad days."
+      },
+      {
+        "id": "IR-1",
+        "priority": "MUST",
+        "text": "When something goes wrong, a client can tell what, and what to do about it. No request takes the server down."
+      },
+      {
+        "id": "NFR-1",
+        "priority": "SHOULD",
+        "text": "Still quick with 20,000 bookings stored and a few hundred requests per second, and back within seconds after a restart."
+      }
+    ],
+    "hidden_requirements": [
+      {
+        "id": "HR-1",
+        "priority": "MUST",
+        "text": "Invalid bookings are refused and store nothing: off the quarter hour, empty or backwards, over four hours, outside opening hours or across days, fewer than one person, more people than the room holds. [Bookings; `capacity`, `open`, `close` in Rooms]"
+      },
+      {
+        "id": "HR-2",
+        "priority": "MUST",
+        "text": "Back-to-back bookings are fine, and a booking may fill the whole opening time up to the minute the room closes. [FR-2, FR-3: only a real overlap is a double booking]"
+      },
+      {
+        "id": "HR-3",
+        "priority": "MUST",
+        "text": "Cancelling frees the slot, and cancelling the same booking again never touches whoever booked the slot since. [FR-2, FR-4, clients that send things twice]"
+      },
+      {
+        "id": "HR-4",
+        "priority": "MUST",
+        "text": "Free time lies within opening hours, reflects current bookings and comes as whole gaps, not overlapping or split pieces. [FR-1]"
+      },
+      {
+        "id": "HR-5",
+        "priority": "MUST",
+        "text": "A period lookup finds every booking that overlaps the period, also one that began before it. [FR-2: \"what is booked in a period\"]"
+      },
+      {
+        "id": "HR-6",
+        "priority": "MUST",
+        "text": "Cancellations survive a crash like bookings do, and a booking id never comes to mean another booking. [FR-4: \"something\", not only bookings]"
+      },
+      {
+        "id": "HR-7",
+        "priority": "MUST",
+        "text": "Sending a booking again gives the original booking, also after a crash and when both arrive at once. The same retry marker with other content is refused, not answered with the wrong booking. [FR-5, FR-4]"
+      },
+      {
+        "id": "HR-8",
+        "priority": "MUST",
+        "text": "Directory data is reused while fresh, revalidated with its `ETag` afterwards, and many clients needing it at once cause one call. [FR-6: slow, rate-limited, \"usual caching headers\"]"
+      },
+      {
+        "id": "HR-9",
+        "priority": "MUST",
+        "text": "With the directory down, failing or rate-limiting, everything goes on with the last known rooms. Only what needs rooms we never had fails, as a temporary error, and it recovers by itself. The server also starts without the directory, and stored bookings can be read and cancelled. [FR-6]"
+      },
+      {
+        "id": "HR-10",
+        "priority": "MUST",
+        "text": "Changes in the directory show up once our copy has expired: new capacity and hours apply, a removed room can't be booked. [Rooms: \"edits rooms there now and then\"]"
+      },
+      {
+        "id": "HR-11",
+        "priority": "MUST",
+        "text": "Existing bookings outlive such changes: when their room gets shorter hours or disappears they can still be found and cancelled. [FR-4, Rooms]"
+      },
+      {
+        "id": "HR-12",
+        "priority": "SHOULD",
+        "text": "A meeting that is already over can't be booked. [what booking a room means]"
+      },
+      {
+        "id": "HR-13",
+        "priority": "MUST",
+        "text": "A time sent with another UTC offset is converted or refused, never stored as a different moment. [Bookings: \"All times are UTC\"]"
+      },
+      {
+        "id": "HR-14",
+        "priority": "MUST",
+        "text": "Bad input, an unknown room or booking, a taken slot and a temporary outage can be told apart by a program, and bad input is never a server error. [IR-1]"
+      }
+    ]
+  },
+  "technologies": [
+    {
+      "id": "python",
+      "label": "Python 3.14",
+      "has_profile": true
+    },
+    {
+      "id": "go",
+      "label": "Go 1.27",
+      "has_profile": true
+    },
+    {
+      "id": "rust",
+      "label": "Rust (stable)",
+      "has_profile": true
+    },
+    {
+      "id": "csharp",
+      "label": "C# (.NET 10)",
+      "has_profile": true
+    },
+    {
+      "id": "java",
+      "label": "Java 25",
+      "has_profile": true
+    },
+    {
+      "id": "php",
+      "label": "PHP 8.5",
+      "has_profile": true
+    },
+    {
+      "id": "javascript",
+      "label": "JavaScript (Node.js 26)",
+      "has_profile": true
+    },
+    {
+      "id": "c",
+      "label": "C17 (GCC 13, CMake)",
+      "has_profile": true
+    }
+  ],
+  "build": {
+    "model": "sonnet",
+    "effort": "medium",
+    "status": {
+      "python": "succeeded",
+      "go": "succeeded",
+      "rust": "succeeded",
+      "csharp": "succeeded",
+      "java": "succeeded",
+      "php": "succeeded",
+      "javascript": "succeeded",
+      "c": "succeeded"
+    },
+    "model_ids": {
+      "python": "claude-sonnet-5-6",
+      "go": "claude-sonnet-5-6",
+      "rust": "claude-sonnet-5-6",
+      "csharp": "claude-sonnet-5-6",
+      "java": "claude-sonnet-5-6",
+      "php": "claude-sonnet-5-6",
+      "javascript": "claude-sonnet-5-6",
+      "c": "claude-sonnet-5-6"
+    }
+  },
+  "qa": {
+    "model": "opus",
+    "effort": "medium",
+    "started_at": "2026-12-27T11:38:24+00:00",
+    "model_ids": {
+      "python": "claude-opus-5-5",
+      "go": "claude-opus-5-5",
+      "rust": "claude-opus-5-5",
+      "csharp": "claude-opus-5-5",
+      "java": "claude-opus-5-5",
+      "php": "claude-opus-5-5",
+      "javascript": "claude-opus-5-5",
+      "c": "claude-opus-5-5"
+    },
+    "status": {
+      "python": "succeeded",
+      "go": "succeeded",
+      "rust": "succeeded",
+      "csharp": "succeeded",
+      "java": "succeeded",
+      "php": "succeeded",
+      "javascript": "succeeded",
+      "c": "succeeded"
+    }
+  },
+  "harness_refreshed": [
+    "2026-12-27T11:50:42+00:00"
+  ]
+}

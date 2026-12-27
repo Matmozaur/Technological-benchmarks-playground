@@ -1,0 +1,6 @@
+_site/
+# A published run is exactly three files, even if a whole run directory is dropped in here.
+published/*/*
+!published/*/run.json
+!published/*/results.json
+!published/*/report.html

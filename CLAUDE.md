@@ -9,6 +9,7 @@ working inside it.
 | ----- | ---------------- | ----------- |
 | [`core_language/`](core_language/) | Raw compute performance of C, C++, Rust, Go, Java, Python and Mojo on identical tasks (hyperfine) | `cd core_language && make build && make bench` |
 | [`agentic_dev/`](agentic_dev/) | How well technologies suit **fully autonomous, one-shot agentic development**: a Claude Code workflow builds the same spec in every technology with isolated subagents, then a separate QA workflow tests every build and reports all metrics side by side plus a weighted QA score (no overall ranking) | `/bench-run <spec> <techs>` then `/bench-qa <run_id>` |
+| [`website/`](website/) | Not a benchmark: the public site of the agentic_dev runs in `website/published/` (GitHub Pages) | `cd website && make add RUN=<run_id> && make deploy` |
 | `old/` | Legacy REST-API comparison (wrk). Frozen: do not modify or extend | — |
 
 Repo-wide architecture overview (diagrams): [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -25,6 +26,8 @@ Repo-wide architecture overview (diagrams): [docs/ARCHITECTURE.md](docs/ARCHITEC
    blocks hand edits there. Benchmark agents work in `agentic_dev/work/**`.
    Specs (`agentic_dev/specs/*/`) are local-only too: never commit a spec or a
    result unless the user names it; opt one in with a `!` line in `.gitignore`.
+   The same goes for `website/published/`: only runs the user names, added with
+   `make add`. Deploying (`make deploy`) publishes them, so do it only when asked.
 3. **Docker-first.** Suites run in containers with resource limits from config
    (`.env` / `config.toml`) so results are reproducible. Local runs are for
    development.
