@@ -44,7 +44,7 @@ contract, update ARCHITECTURE.md, the code and the tests in the same change.
    tokens and cost come from the builder's transcript (`usage.py`; the notice's token number is only the final context size),
    and the exact model ID exactly as the subagent's `MODEL_ID:` line reports it (missing = `null`, never guessed).
    Defaults: builder `sonnet`, QA `opus`, effort `medium` (`config.toml`).
-5. **Keep it small.** Two flows, two subagents, four specs, one report. Add a metric
+5. **Keep it small.** Two flows, two subagents, three specs, one report. Add a metric
    only if it tells technologies apart in a way that matters.
 6. **Stdlib only** in `agentic_bench/`, `harness_lib/`, hooks and skill scripts.
 7. **One failure never stops the others.** The helper always writes `build.json`

@@ -8,7 +8,7 @@ disable-model-invocation: true
 # /bench-run: build one spec in every technology
 
 Arguments: `$ARGUMENTS` = `<spec> <tech>... [model=<sonnet|opus|haiku|fable>] [effort=<low|medium|high|xhigh|max>] [repeat=<N>]`.
-Specs are the directories in `agentic_dev/specs/` (`smoke-wordfreq`, `log-analyzer`, `booking-service`, `meeting-rooms`).
+Specs are the directories in `agentic_dev/specs/` (`smoke-wordfreq`, `log-analyzer`, `meeting-rooms`).
 Defaults: `build.model` (sonnet) and `build.effort` (medium) in `agentic_dev/config.toml`.
 `repeat=N` builds everything N times, as N runs, to show the spread; it costs N times as much.
 

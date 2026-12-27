@@ -173,17 +173,18 @@ class SmokeHarnessTest(unittest.TestCase):
 
 
 LOG_HARNESS = ROOT / "specs" / "log-analyzer" / "harness"
-LOG_REQUIREMENTS = {"FR-1", "FR-2", "FR-3", "FR-4", "FR-5", "IR-1"}
+LOG_ADAPTER = ROOT / "tests" / "fixtures" / "adapters" / "loganalyzer_ref.py"
+LOG_REQUIREMENTS = {"FR-1", "FR-2", "FR-3", "FR-4", "FR-5", "IR-1"} | {f"HR-{i}" for i in range(1, 6)}
 # Planted bugs: (name, original text, replacement, tests that must fail, tests that must still pass)
 LOG_MUTANTS = [
     ("pct_floor", "rank, seen = -(-k * requests // 100), 0", "rank, seen = max(1, k * requests // 100), 0",
-     {"summary.percentiles_various_sizes", "summary.text_format_exact"}, {"input.stdin", "top.by_ip"}),
-    ("usage_exit_1", "return 2", "return 1",
-     {"errors.unknown_option", "errors.limit_zero", "errors.by_on_summary"}, {"errors.missing_file", "top.limit"}),
-    ("tie_case_insensitive", "key=lambda kv: (-kv[1], kv[0])", "key=lambda kv: (-kv[1], kv[0].lower())",
-     {"top.tie_order_bytewise"}, {"top.by_status", "summary.status_classes"}),
+     {"summary.percentiles_various_sizes"}, {"input.stdin", "top.by_ip"}),
+    ("usage_error_on_stdout", 'print(f"log-analyzer: {e}", file=sys.stderr)', 'print(f"log-analyzer: {e}")',
+     {"errors.limit_not_a_number", "errors.unknown_option"}, {"errors.missing_file", "top.as_many_as_asked"}),
+    ("least_frequent_first", "key=lambda kv: (-kv[1], kv[0])", "key=lambda kv: (kv[1], kv[0])",
+     {"top.by_path", "top.as_many_as_asked"}, {"summary.counts", "top.no_requests"}),
     ("no_leap_years", "leap = y % 4 == 0 and (y % 100 != 0 or y % 400 == 0)", "leap = y % 4 == 0",
-     {"parse.invalid_timestamps"}, {"parse.valid_edge_values"}),
+     {"parse.impossible_timestamps"}, {"parse.valid_lines_of_every_kind"}),
 ]
 
 
@@ -196,6 +197,7 @@ class LogAnalyzerHarnessTest(unittest.TestCase):
         shutil.copytree(LIB, cls.tmp / "harness" / "harness_lib", ignore=IGNORE)
         shutil.copytree(FIXTURES / "loganalyzer_ref", cls.tmp / "ref", ignore=IGNORE)
         cls.env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "HARNESS_PERF_SCALE")}
+        cls.env["HARNESS_ADAPTER"] = str(LOG_ADAPTER)
         cmds = {"ref": ["bash", "harness/run_acceptance.sh", "ref", "out_ref"],
                 "perf": ["bash", "harness/run_perf.sh", "ref", "out_perf"]}
         for name, old, new, _, _ in LOG_MUTANTS:
@@ -224,7 +226,7 @@ class LogAnalyzerHarnessTest(unittest.TestCase):
 
     def test_reference_passes_everything(self):
         doc = self._acceptance("ref")
-        self.assertGreaterEqual(doc["total"], 60)
+        self.assertGreaterEqual(doc["total"], 45)
         bad = [(t["id"], t["message"][:300]) for t in doc["tests"] if t["status"] not in ("passed", "skipped")]
         self.assertEqual(bad, [])
         self.assertTrue(all(set(t["tags"]) <= VALID_TAGS and t["tags"] for t in doc["tests"]))
@@ -248,89 +250,6 @@ class LogAnalyzerHarnessTest(unittest.TestCase):
         for m in doc["metrics"]:
             self.assertIsNotNone(m["value"], m)
         self.assertLess(next(m["value"] for m in doc["metrics"] if m["name"] == "memory_growth_ratio_4x"), 1.5)
-        self.assertIn("NFR-1", doc["notes"])
-
-
-
-BOOKING_HARNESS = ROOT / "specs" / "booking-service" / "harness"
-BOOKING_REQUIREMENTS = {"FR-1", "FR-2", "FR-3", "FR-4", "FR-5", "FR-6", "IR-1", "IR-2"}
-BOOKING_MUTANTS = [
-    ("closed_intervals", "self.bookings[b][1] < end and start < self.bookings[b][2]",
-     "self.bookings[b][1] <= end and start <= self.bookings[b][2]",
-     {"conflict.back_to_back_allowed", "availability.fully_booked"}, {"conflict.overlap_rejected", "rooms.list_by_id"}),
-    ("check_then_insert_race", "            bid = self.next_booking\n",
-     "            STORE.lock.release(); __import__('time').sleep(0.002); STORE.lock.acquire()\n"
-     "            bid = self.next_booking\n",
-     {"concurrency.no_double_booking"}, {"conflict.overlap_rejected", "concurrency.unique_room_names"}),
-    ("lowest_id_conflict", "conflicting_id=min(clash)[1]", "conflicting_id=min(b for _, b in clash)",
-     {"conflict.earliest_conflicting_id"}, {"conflict.overlap_rejected"}),
-    ("replay_201", "                return 200, snapshot", "                return 201, snapshot",
-     {"idem.replay_returns_original", "concurrency.same_idempotency_key"}, {"idem.mismatch"}),
-    ("no_merge", "            cur = max(cur, e)\n", "            cur = max(cur, e)\n            free.append((cur, cur))\n",
-     {"availability.merged_and_sorted"}, {"availability.empty_room", "availability.errors"}),
-]
-
-
-@unittest.skipUnless(BOOKING_HARNESS.is_dir(), "spec not present locally (specs are not versioned unless opted in)")
-class BookingServiceHarnessTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.tmp = Path(tempfile.mkdtemp(prefix="test-booking-harness-"))
-        shutil.copytree(BOOKING_HARNESS, cls.tmp / "harness", ignore=IGNORE)
-        shutil.copytree(LIB, cls.tmp / "harness" / "harness_lib", ignore=IGNORE)
-        shutil.copytree(FIXTURES / "booking_ref", cls.tmp / "ref", ignore=IGNORE)
-        cls.env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "HARNESS_PERF_SCALE")}
-        cmds = {"ref": ["bash", "harness/run_acceptance.sh", "ref", "out_ref"],
-                "perf": ["bash", "harness/run_perf.sh", "ref", "out_perf"]}
-        for name, old, new, _, _ in BOOKING_MUTANTS:
-            shutil.copytree(cls.tmp / "ref", cls.tmp / name)
-            src = cls.tmp / name / "app.py"
-            text = src.read_text()
-            assert old in text, name
-            src.write_text(text.replace(old, new, 1))
-            cmds[name] = ["bash", "harness/run_acceptance.sh", name, f"out_{name}"]
-        procs = {n: subprocess.Popen(c, cwd=cls.tmp, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                     env=dict(cls.env, HARNESS_PERF_SCALE="0.02") if n == "perf" else cls.env)
-                 for n, c in cmds.items()}
-        cls.results = {}
-        for n, p in procs.items():
-            out, _ = p.communicate(timeout=600)
-            cls.results[n] = (p.returncode, out)
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.tmp, ignore_errors=True)
-
-    def _acceptance(self, name: str) -> dict:
-        rc, out = self.results[name]
-        self.assertIn(rc, (0, 1), out)
-        return json.loads((self.tmp / f"out_{name}" / "acceptance.json").read_text())
-
-    def test_reference_passes_everything(self):
-        doc = self._acceptance("ref")
-        self.assertGreaterEqual(doc["total"], 45)
-        bad = [(t["id"], t["message"][:300]) for t in doc["tests"] if t["status"] not in ("passed", "skipped")]
-        self.assertEqual(bad, [])
-        self.assertTrue(all(set(t["tags"]) <= VALID_TAGS and t["tags"] for t in doc["tests"]))
-        covered = {r for t in doc["tests"] for r in t["requirements"]}
-        self.assertTrue(BOOKING_REQUIREMENTS <= covered, BOOKING_REQUIREMENTS - covered)
-
-    def test_planted_bugs_are_caught(self):
-        for name, _, _, must_fail, must_pass in BOOKING_MUTANTS:
-            with self.subTest(name):
-                status = {t["id"]: t["status"] for t in self._acceptance(name)["tests"]}
-                self.assertEqual({i for i in must_fail if status.get(i) != "failed"}, set())
-                self.assertEqual({i for i in must_pass if status.get(i) != "passed"}, set())
-
-    def test_perf_small_scale(self):
-        rc, out = self.results["perf"]
-        self.assertEqual(rc, 0, out)
-        doc = json.loads((self.tmp / "out_perf" / "perf.json").read_text())
-        self.assertEqual({m["name"] for m in doc["metrics"]},
-                         {"startup_s", "mixed_rps", "read_p99_ms", "write_p99_ms"})
-        for m in doc["metrics"]:
-            self.assertIsNotNone(m["value"], m)
-            self.assertFalse(m.get("error"), m)
         self.assertIn("NFR-1", doc["notes"])
 
 

@@ -135,8 +135,7 @@ report header shows the alias, the exact IDs and the effort of both roles
 | Spec | What it stresses |
 | --- | --- |
 | `smoke-wordfreq` | Tiny word counter: validates the pipeline cheaply |
-| `log-analyzer` | The main benchmark: strict parsing, aggregation, percentiles, exact text/JSON output, error handling, 1M-line inputs |
-| `booking-service` | An HTTP backend: meeting-room bookings with overlap rules, availability, idempotent retries, no double booking under parallel requests, mixed read/write load |
+| `log-analyzer` | A command-line tool from a short ticket: the builder designs the command line and the output (graded by QA, reached through an adapter) and works out the implied parsing rules; broken lines, aggregation, percentiles, JSON, error handling, 1M-line inputs with bounded memory |
 | `meeting-rooms` | The hard HTTP backend, written like a vague ticket: the builder designs the API (graded by QA) and has to work out implied requirements it is never shown; durable bookings that survive `kill -9`, a slow, rate-limited, flaky upstream directory, safe retries, no double booking |
 
 A spec is `SPEC.md` (what builders get) plus `harness/` (the shared tests, QA
