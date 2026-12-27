@@ -158,19 +158,23 @@ gets a 0 % acceptance pass rate.
 `charts/*.svg`. It opens with the task (the spec's title and overview; the HTML
 also lists every requirement in a collapsible section). Every metric is shown
 side by side for all technologies. The one composite is the **QA score**, the
-weighted mean of five components (weights in `rubric/rubric.toml`, kept out of the
+weighted mean of four components (weights in `rubric/rubric.toml`, kept out of the
 evaluator's `RUBRIC.md`; a missing one is left out and the others renormalized):
 
 | Component | Weight | Source |
 | --- | ---: | --- |
-| Correctness | 35% | QA evaluator, 0–10 in 0.1 steps |
-| Robustness | 20% | QA evaluator |
-| Design & code quality | 15% | QA evaluator |
-| Performance (measured) | 15% | shared stress workload: per metric 10 at the run's best, 0 at 10× worse (log scale), weighted mean (throughput ×2, each latency ×0.5, others ×1) |
+| Correctness | 40% | QA evaluator, 0–10 in 0.1 steps |
+| Robustness | 25% | QA evaluator, minus the lag penalty |
+| Design & code quality | 20% | QA evaluator |
 | Issues | 15% | 10 minus 2.5 per critical, 0.5 per major and 0.1 per minor issue the evaluator found |
 
-The evaluator still gives its own performance score; it is shown, but the QA score
-uses the measured one. The report prints this table with the score. There is
+Performance is **not** part of the QA score. The only link is the **lag penalty**: a
+build whose worst serving metric (throughput, read or write p99) is more than 10×
+worse than the run's best loses 1 robustness point per further factor of 10, at most 1.
+Performance has its own report section: the measured stress-workload metrics, best
+first, and a 0–10 **performance score** as their summary (per metric 10 at the run's
+best, 0 at 10× worse, log scale; weighted mean, throughput ×2). The evaluator's own
+performance score is shown but not used. The report prints these tables with the scores. There is
 **no overall ranking**. Every comparison lists the technologies from best to worst
 (no bold), and costs and performance also show how many times worse than the best
 each technology is (`×1.8`). Every metric comes with a one-line explanation of
@@ -181,9 +185,9 @@ Markdown).
 | --- | --- |
 | Correctness | delivery contract met, clean rebuild, own tests pass, shared acceptance pass rate |
 | Acceptance tests by tag | pass rate per test tag: functional, edge case, invalid input, robustness, … |
-| QA evaluation | the weighted QA score; the evaluator's 0–10 scores for correctness, robustness, performance and design; the measured performance score; the issues score; issues found by severity |
+| QA evaluation | the weighted QA score; the evaluator's 0–10 scores for correctness, robustness, performance and design; the lag penalty and the robustness minus it; the issues score; issues found by severity |
 | Builder agent | cost (API list price), tokens (summed over every request), tool calls, time, lines of code (without installed dependencies), skills/agents it added |
-| Performance | program size (MB on disk after the clean rebuild: sources, build outputs and installed dependencies, without build caches), then every metric of the spec's stress workload (wall time, memory, start-up, throughput, fixed-rate p50 and p99 latency, …) |
+| Performance (own report section) | the performance score, program size (MB on disk after the clean rebuild: sources, build outputs and installed dependencies, without build caches), then every metric of the spec's stress workload (wall time, memory, start-up, throughput, fixed-rate p99 latency, …) |
 
 HTTP latency is measured only at a **fixed request rate** that is the same for
 every build (open loop). Under a back-to-back load a slower server gets fewer

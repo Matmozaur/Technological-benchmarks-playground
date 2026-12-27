@@ -27,26 +27,37 @@ name = "Design & code quality"
 summary = "Architecture, API design (where the spec leaves the interface open), readability, idiomatic use, delivered tests, ease of change."
 
 # ---- QA score = weighted mean of these components (renormalized over the ones present)
-#   correctness 0.35  evaluator; a program that does the wrong thing is useless
-#   robustness  0.20  evaluator; one-shot builds most often fail on edge and hostile input
-#   design      0.15  evaluator; how easily the build can be changed later
-#   performance 0.15  MEASURED on the shared stress workload ([performance] below), not
-#                     the evaluator's opinion; the evaluator's own score is still shown
+#   correctness 0.40  evaluator; a program that does the wrong thing is useless
+#   robustness  0.25  evaluator, minus the lag penalty ([lag] below)
+#   design      0.20  evaluator; how easily the build can be changed later
 #   issues      0.15  10 minus a penalty per issue the evaluator found ([issues] below)
+# Performance is NOT part of the QA score: the report has its own section for it
+# (the measured metrics and the performance score below).
 [score]
-weights = { correctness = 0.35, robustness = 0.20, design = 0.15, performance = 0.15, issues = 0.15 }
+weights = { correctness = 0.40, robustness = 0.25, design = 0.20, issues = 0.15 }
 
 # Issues score = max(0, 10 - sum of penalties). One critical issue costs as much as
 # five majors: it is a defect that loses data, crashes or breaks a MUST.
 [issues]
 penalty = { critical = 2.5, major = 0.5, minor = 0.1 }
 
-# Measured performance score, 0-10: for every metric of the spec's perf suite that
-# says which way is better, how many times worse than the best build of the run
-# (ratio r >= 1) maps to 10 * (1 - log(r) / log(zero_at)), clamped to 0..10: the best
-# build gets 10, one `zero_at` times worse gets 0. The score is the weighted mean
-# over the metrics (weight 1 unless listed): throughput counts double, the four
-# latencies together as much as throughput and start-up.
+# Lag penalty on robustness: only for a build that lags unacceptably while serving. If
+# its worst metric of `metrics` (perf metric names; serving speed only, not start-up or
+# caching) is more than `threshold` times worse than the run's best, robustness
+# loses `per_decade` points for every further factor of 10, at most `max`.
+# E.g. 65x worse throughput with threshold 10: 1.0 * log10(65 / 10) = 0.81 points.
+[lag]
+threshold = 10.0
+per_decade = 1.0
+max = 1.0
+metrics = ["mixed_rps", "read_p99_ms", "write_p99_ms"]
+
+# Performance score (report only, not in the QA score), 0-10: for every metric of the
+# spec's perf suite that says which way is better, a build r times worse than the
+# run's best scores 10 * (1 - log(r) / log(zero_at)), clamped to 0..10; then the
+# weighted mean over the metrics (weight 1 unless listed). `exclude` lists perf
+# metrics that are neither shown nor scored.
 [performance]
 zero_at = 10.0
-weights = { mixed_rps = 2.0, read_p50_ms = 0.5, read_p99_ms = 0.5, write_p50_ms = 0.5, write_p99_ms = 0.5 }
+weights = { mixed_rps = 2.0 }
+exclude = ["read_p50_ms", "write_p50_ms"]

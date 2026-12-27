@@ -14,13 +14,13 @@ result is a **report of every metric side by side**:
 | --- | --- | --- |
 | Correctness | delivery contract met, clean rebuild, own tests pass, shared acceptance pass rate | helper |
 | Acceptance tests by tag | pass rate per test tag (functional, edge case, invalid input, …) | helper |
-| QA evaluation | QA score (weighted, §9.1); correctness, robustness, performance, design (0-10 each, 0.1 steps); measured performance score; issues score; issues by severity | QA evaluator (scores: helper) |
+| QA evaluation | QA score (weighted, §9.1); correctness, robustness, performance, design (0-10 each, 0.1 steps); lag penalty and robustness minus it; issues score; issues by severity | QA evaluator (scores: helper) |
 | Builder agent | cost, tokens, tool calls, time, lines of code, tooling it added | helper |
 | Performance | program size (MB on disk after the clean rebuild), then every metric of the spec's stress workload (time, memory, throughput, fixed-rate latency, …) | helper |
 
 Each metric is compared on its own: the best value is marked, and costs and
 performance also get the ratio to the best. The **only composite is the QA score**
-(`qa_score`, §9.1), the weighted mean of the evaluator's correctness, robustness and design scores, the measured performance score and the issues score, with the weights in `rubric/rubric.toml`. **No overall ranking.**
+(`qa_score`, §9.1), the weighted mean of the evaluator's correctness, robustness (minus a lag penalty for a build that serves unacceptably slowly) and design scores and the issues score; performance is reported in its own section, summarized by a 0–10 performance score that is not part of the QA score, with the weights in `rubric/rubric.toml`. **No overall ranking.**
 
 Measurements belong to the deterministic helper (`python3 -m agentic_bench`); LLMs
 only judge what needs judgement, and they cite evidence.
@@ -319,12 +319,17 @@ and the valid scorecards into a flat list of metrics (§1 lists them). Each metr
 * `detail`: extra text per value, e.g. `63/66` for pass rates.
 * `qa_score` (group QA evaluation, 0-10, higher is better) = Σ wᵢ·cᵢ / Σ wᵢ over the
   components that have a value, `wᵢ` from `rubric.toml` `[score] weights`: the
-  evaluator's correctness, robustness and design; `perf_score` in place of the
-  evaluator's performance score; and `issues_score`. `null` without a valid scorecard.
+  evaluator's correctness, robustness minus `lag_penalty`, and design; and
+  `issues_score`. Performance is not a component. `null` without a valid scorecard.
   Computed only in `compare.qa_score`.
-* `perf_score` (0-10): for each directional metric of the spec's perf suite, r = its
-  `ratio` (times worse than the run's best) maps to 10·(1 − ln r / ln `zero_at`),
+* `lag_penalty` (QA evaluation): for the perf metrics in `[lag] metrics` (serving speed:
+  throughput, p99 latencies), take the build's worst `ratio` r; the penalty is
+  `per_decade`·log10(r / `threshold`) when r > `threshold`, else 0, at most `max`.
+  `compare.lag_penalties`; `qa_robustness_adj` is the robustness the QA score uses.
+* `perf_score` (group Performance, 0-10, not in the QA score): for each directional
+  metric of the spec's perf suite, r = its `ratio` maps to 10·(1 − ln r / ln `zero_at`),
   clamped to 0..10; weighted mean over the metrics (`[performance] weights`, default 1).
+  Perf metrics named in `[performance] exclude` are neither shown nor scored.
   Relative to the run's line-up. `compare.perf_scores`.
 * `issues_score` (0-10) = max(0, 10 − Σ penalty per issue), penalties by severity in
   `[issues] penalty`. `compare.issues_score`.

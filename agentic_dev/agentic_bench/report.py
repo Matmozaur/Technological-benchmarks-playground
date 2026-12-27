@@ -19,12 +19,15 @@ SCATTERS = [
 ]
 ORDER = [s[0] for s in SCATTERS]
 COMPONENT_NAMES = {"correctness": "Correctness", "robustness": "Robustness", "design": "Design & code quality",
-                   "performance": "Performance (measured)", "issues": "Issues score"}
-COMPONENT_SOURCE = {"correctness": "QA evaluator, 0-10", "robustness": "QA evaluator, 0-10",
-                    "design": "QA evaluator, 0-10", "performance": "shared stress workload, see below",
-                    "issues": "issues the QA evaluator found, see below"}
-COMPONENT_METRIC = {"correctness": "qa_correctness", "robustness": "qa_robustness", "design": "qa_design",
-                    "performance": "perf_score", "issues": "issues_score"}
+                   "issues": "Issues score"}
+COMPONENT_SOURCE = {"correctness": "QA evaluator, 0-10", "robustness": "QA evaluator, 0-10, minus the lag penalty (below)",
+                    "design": "QA evaluator, 0-10", "issues": "issues the QA evaluator found, see below"}
+# breakdown columns per component; robustness shows the evaluator's score and the lag penalty
+COMPONENT_COLUMNS = {"correctness": [("Correctness", "qa_correctness", "/10")],
+                     "robustness": [("Robustness", "qa_robustness", "/10"), ("Lag penalty", "lag_penalty", "")],
+                     "design": [("Design", "qa_design", "/10")],
+                     "issues": [("Issues score", "issues_score", "/10")]}
+PERF_GROUP = "Performance"
 
 
 def _labels(run: dict) -> dict[str, str]:
@@ -115,7 +118,10 @@ def weights_tables(rubric: dict) -> dict:
     ws = qa_weights(rubric)
     tot = sum(ws.values()) or 1.0
     perf = rubric.get("performance") or {}
-    return {"components": [(COMPONENT_NAMES.get(c, c), f"{w / tot:.0%}", COMPONENT_SOURCE.get(c, ""))
+    lag = rubric.get("lag") or {}
+    return {"lag": (float(lag.get("threshold", 10.0)), float(lag.get("per_decade", 1.0)), float(lag.get("max", 1.0))),
+            "lag_metrics": list(lag.get("metrics") or []),
+            "components": [(COMPONENT_NAMES.get(c, c), f"{w / tot:.0%}", COMPONENT_SOURCE.get(c, ""))
                            for c, w in ws.items()],
             "penalties": [(k, f"−{v:g}") for k, v in issue_penalties(rubric).items()],
             "zero_at": float(perf.get("zero_at", 10.0)),
@@ -126,7 +132,8 @@ def perf_weight_rows(results: dict, w: dict) -> list[tuple[str, str]]:
     """(metric, weight) for every directional perf metric of this run."""
     rows = []
     for m in results["metrics"]:
-        if m["group"] == "Performance" and m["id"].startswith("perf_") and m.get("better") in ("higher", "lower"):
+        if m["group"] == "Performance" and m["id"].startswith("perf_") and m["id"] != "perf_score" \
+                and m.get("better") in ("higher", "lower"):
             rows.append((m["name"], f"{w['perf_weights'].get(m['id'].removeprefix('perf_'), 1.0):g}"))
     return rows
 
@@ -137,13 +144,13 @@ def breakdown(results: dict, rubric: dict, techs: list[str]) -> tuple[list[str],
     qa = by_id.get("qa_score")
     if not qa:
         return [], [], []
-    comps = [c for c in qa_weights(rubric) if COMPONENT_METRIC.get(c) in by_id]
-    head = ["QA score"] + [COMPONENT_NAMES.get(c, c) for c in comps] + ["Issues crit / maj / min"]
+    cols = [col for c in qa_weights(rubric) for col in COMPONENT_COLUMNS.get(c, []) if col[1] in by_id]
+    head = ["QA score"] + [name for name, _, _ in cols] + ["Issues crit / maj / min"]
     order = ranked(qa, techs)
     rows = []
     for t in order:
         cells = [charts.fmt(qa["values"].get(t), "/10")]
-        cells += [charts.fmt(by_id[COMPONENT_METRIC[c]]["values"].get(t), "/10") for c in comps]
+        cells += [charts.fmt(by_id[mid]["values"].get(t), unit) for _, mid, unit in cols]
         counts = [by_id.get(f"issues_{s}", {}).get("values", {}).get(t) for s in ("critical", "major", "minor")]
         cells.append(" / ".join(charts.fmt(v) for v in counts))
         rows.append(cells)
@@ -160,10 +167,10 @@ def tradeoffs(results: dict, techs: list[str]) -> tuple[list[str], list[list[str
     return [by_id[i]["name"] for i in cols], [[_value(by_id[i], t) for i in cols] for t in order], order
 
 
-def ranking_rows(results: dict, techs: list[str]) -> list[tuple[str, list[tuple[dict, list[str]]]]]:
-    """[(group, [(metric, technologies best first)])]."""
+def ranking_rows(results: dict, techs: list[str], groups=None) -> list[tuple[str, list[tuple[dict, list[str]]]]]:
+    """[(group, [(metric, technologies best first)])] for `groups` (default: all but performance)."""
     out = []
-    for group in results["groups"]:
+    for group in groups or [g for g in results["groups"] if g != PERF_GROUP]:
         ms = [m for m in results["metrics"] if m["group"] == group]
         if ms:
             out.append((group, [(m, ranked(m, techs)) for m in ms]))
@@ -171,6 +178,21 @@ def ranking_rows(results: dict, techs: list[str]) -> list[tuple[str, list[tuple[
 
 
 # ------------------------------------------------------------------ markdown
+def perf_rows(results: dict, techs: list[str]):
+    """The performance section: (score metric or None, ranked rows of the measured metrics)."""
+    score = next((m for m in results["metrics"] if m["id"] == "perf_score"), None)
+    ms = [m for m in results["metrics"] if m["group"] == PERF_GROUP and m["id"] != "perf_score"]
+    return score, [(m, ranked(m, techs)) for m in ms]
+
+
+def _md_ranked(ms, labels: dict, n: int) -> list[str]:
+    out = ["| Metric | Better | " + " | ".join(str(i + 1) for i in range(n)) + " |", "|---|---|" + "---|" * n]
+    for m, order in ms:
+        out.append(f"| {m['name']} | {_better(m)} | "
+                   + " | ".join(f"{labels.get(t, t)}: {_value(m, t)}" for t in order) + " |")
+    return out + [""]
+
+
 def _md_table(head: list[str], rows: list[list[str]], first: str = "Technology") -> list[str]:
     return (["| " + " | ".join([first] + head) + " |", "|---|" + "---:|" * len(head)]
             + ["| " + " | ".join(r) + " |" for r in rows] + [""])
@@ -206,10 +228,10 @@ def render_md(run: dict, results: dict, cards: dict, chart_files: dict[str, str]
     out += _md_table(["Weight", "Source"], [[n, wt, src] for n, wt, src in w["components"]], "Component")
     out += ["**Issues score** = 10 minus a penalty per issue, floored at 0: "
             + ", ".join(f"{k} {v}" for k, v in w["penalties"]) + ".", "",
-            f"**Performance (measured)**: for each metric of the shared stress workload, a build that is r times "
-            f"worse than the run's best scores 10 × (1 − log r / log {w['zero_at']:g}), clamped to 0–10 (best = 10, "
-            f"{w['zero_at']:g}× worse = 0); then the weighted mean over the metrics:", ""]
-    out += _md_table(["Weight"], [list(r) for r in perf_weight_rows(results, w)], "Metric")
+            f"**Lag penalty**: robustness loses {w['lag'][1]:g} point per factor of 10 by which the build's worst "
+            f"serving metric ({', '.join(w['lag_metrics']) or 'any stress metric'}) is more than {w['lag'][0]:g}× worse than the run's best, at most {w['lag'][2]:g} "
+            "(0 for a build that does not lag unacceptably). Performance itself is not part of the QA score; "
+            "it has its own section below.", ""]
     heads = _headings()
     if chart_files:
         out += ["## Charts", ""]
@@ -219,15 +241,20 @@ def render_md(run: dict, results: dict, cards: dict, chart_files: dict[str, str]
     th, tr, to = tradeoffs(results, techs)
     if tr:
         out += ["## QA score against cost and time", ""] + _md_table(th, [[labels.get(t, t)] + r for t, r in zip(to, tr)])
-    out += ["## All metrics, best first", ""]
     n = len(techs)
+    score, pms = perf_rows(results, techs)
+    if pms:
+        out += ["## Performance", "", "Measured by the shared stress workload; not part of the QA score.", ""]
+        if score:
+            out += _md_table(["Performance score"], [[labels.get(t, t), _value(score, t)] for t in ranked(score, techs)])
+            out += [f"**Performance score**: for each metric below that has a better direction, a build that is r "
+                    f"times worse than the run's best scores 10 × (1 − log r / log {w['zero_at']:g}), clamped to 0–10 "
+                    f"(best = 10, {w['zero_at']:g}× worse = 0); then the weighted mean over the metrics:", ""]
+            out += _md_table(["Weight"], [list(r) for r in perf_weight_rows(results, w)], "Metric")
+        out += _md_ranked(pms, labels, n)
+    out += ["## All other metrics, best first", ""]
     for group, ms in ranking_rows(results, techs):
-        out += [f"### {group}", "", "| Metric | Better | " + " | ".join(str(i + 1) for i in range(n)) + " |",
-                "|---|---|" + "---|" * n]
-        for m, order in ms:
-            cells = [f"{labels.get(t, t)}: {_value(m, t)}" for t in order]
-            out.append(f"| {m['name']} | {_better(m)} | " + " | ".join(cells) + " |")
-        out.append("")
+        out += [f"### {group}", ""] + _md_ranked(ms, labels, n)
     out += ["## What the metrics mean", ""]
     for group in results["groups"]:
         ms = [m for m in results["metrics"] if m["group"] == group and m.get("description")]
@@ -292,7 +319,7 @@ def render_html(run: dict, results: dict, cards: dict, svgs: dict[str, str],
     heads = _headings()
     order = [n for n in ORDER if n in svgs]
     nav = [("task", "Task"), ("qa-score", "QA score")] + [(n, heads[n]) for n in order] \
-        + [("tradeoffs", "Against cost and time"), ("metrics", "All metrics")]
+        + [("tradeoffs", "Against cost and time"), ("performance", "Performance"), ("metrics", "Other metrics")]
     body = [f"<h1>{e(run['spec']['name'])}: {e(run['run_id'])}</h1>",
             "<p class=\"mute\">" + " · ".join(
                 f"{e(role)} model <b>{e(alias)}</b> (<code>{e(ids)}</code>), effort <b>{e(effort)}</b>"
@@ -313,10 +340,10 @@ def render_html(run: dict, results: dict, cards: dict, svgs: dict[str, str],
                 + _html_table(["Weight", "Source"], [list(c) for c in w["components"]], "Component")
                 + "<p><b>Issues score</b> = 10 minus a penalty per issue, floored at 0: "
                 + e(", ".join(f"{k} {v}" for k, v in w["penalties"])) + ".</p>"
-                + f"<p><b>Performance (measured)</b>: for each metric of the shared stress workload, a build that is "
-                  f"r times worse than the run's best scores 10 × (1 − log r / log {w['zero_at']:g}), clamped to "
-                  f"0–10 (best = 10, {w['zero_at']:g}× worse = 0); then the weighted mean over the metrics:</p>"
-                + _html_table(["Weight"], [list(r) for r in perf_weight_rows(results, w)], "Metric") + "</div>")
+                + f"<p><b>Lag penalty</b>: robustness loses {w['lag'][1]:g} point per factor of 10 by which the "
+                  f"build's worst serving metric ({', '.join(w['lag_metrics']) or 'any stress metric'}) is more than {w['lag'][0]:g}× worse than the run's best, at most "
+                  f"{w['lag'][2]:g} (0 for a build that does not lag unacceptably). Performance itself is not part "
+                  "of the QA score; it has its own section below.</p></div>")
     for n in order:
         body.append(f'<h2 id="{n}">{e(heads[n])}</h2><div class="card">{svgs[n]}</div>')
     th, tr, to = tradeoffs(results, techs)
@@ -324,18 +351,37 @@ def render_html(run: dict, results: dict, cards: dict, svgs: dict[str, str],
         body.append('<h2 id="tradeoffs">QA score against cost and time</h2><div class="card">'
                     + _html_table(th, [[labels.get(t, t)] + r for t, r in zip(to, tr)]) + "</div>")
     n = len(techs)
-    body.append('<h2 id="metrics">All metrics, best first</h2><div class="card"><table class="rank"><thead><tr>'
-                "<th>Metric</th><th>Better</th>" + "".join(f"<th>{i + 1}</th>" for i in range(n))
-                + "</tr></thead><tbody>")
-    for group, ms in ranking_rows(results, techs):
-        body.append(f'<tr class="group"><td colspan="{n + 2}">{e(group)}</td></tr>')
-        for m, rank in ms:
-            desc = f'<span class="desc">{e(m["description"])}</span>' if m.get("description") else ""
-            row = f'<tr><td>{e(m["name"])}{desc}</td><td>{e(_better(m))}</td>'
-            row += "".join(f'<td><span class="tech">{e(labels.get(t, t))}</span>'
-                           f'<span class="val">{e(_value(m, t))}</span></td>' for t in rank)
-            body.append(row + "</tr>")
-    body.append("</tbody></table><p class=\"mute\">Each row runs from the best technology to the worst. "
+
+    def rank_table(groups) -> str:
+        out = ['<table class="rank"><thead><tr><th>Metric</th><th>Better</th>'
+               + "".join(f"<th>{i + 1}</th>" for i in range(n)) + "</tr></thead><tbody>"]
+        for group, ms in groups:
+            if group:
+                out.append(f'<tr class="group"><td colspan="{n + 2}">{e(group)}</td></tr>')
+            for m, rank in ms:
+                desc = f'<span class="desc">{e(m["description"])}</span>' if m.get("description") else ""
+                row = f'<tr><td>{e(m["name"])}{desc}</td><td>{e(_better(m))}</td>'
+                row += "".join(f'<td><span class="tech">{e(labels.get(t, t))}</span>'
+                               f'<span class="val">{e(_value(m, t))}</span></td>' for t in rank)
+                out.append(row + "</tr>")
+        return "".join(out) + "</tbody></table>"
+
+    score, pms = perf_rows(results, techs)
+    if pms:
+        body.append('<h2 id="performance">Performance</h2><p class="mute">Measured by the shared stress workload; '
+                    "not part of the QA score.</p>")
+        if score:
+            body.append('<div class="card">' + _html_table(["Performance score"], [[labels.get(t, t), _value(score, t)]
+                                                                                 for t in ranked(score, techs)])
+                        + f"<p><b>Performance score</b>: for each metric below that has a better direction, a build "
+                          f"that is r times worse than the run's best scores 10 × (1 − log r / log {w['zero_at']:g}), "
+                          f"clamped to 0–10 (best = 10, {w['zero_at']:g}× worse = 0); then the weighted mean over the "
+                          "metrics:</p>"
+                        + _html_table(["Weight"], [list(r) for r in perf_weight_rows(results, w)], "Metric") + "</div>")
+        body.append('<div class="card">' + rank_table([(None, pms)]) + "</div>")
+    body.append('<h2 id="metrics">All other metrics, best first</h2><div class="card">'
+                + rank_table(ranking_rows(results, techs)))
+    body.append("<p class=\"mute\">Each row runs from the best technology to the worst. "
                 "×N = N times worse than the best. Under each metric: what it measures.</p></div>")
     if results.get("warnings"):
         body.append("<h2>Warnings</h2><ul>" + "".join(f"<li>{e(x)}</li>" for x in results["warnings"]) + "</ul>")

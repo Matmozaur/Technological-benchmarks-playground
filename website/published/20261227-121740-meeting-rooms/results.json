@@ -28,7 +28,7 @@
   "harness_sha256": [
     "f6f7329e7997ea4781ea687ea273bc7f973cb7d0f537d80e493bc911b84c3d3b"
   ],
-  "computed_at": "2026-12-27T17:21:02+00:00",
+  "computed_at": "2026-12-27T17:43:49+00:00",
   "schema_version": "3.0",
   "technologies": [
     "python",
@@ -412,18 +412,19 @@
       "group": "QA evaluation",
       "unit": "/10",
       "better": "higher",
-      "description": "weighted mean of correctness 35%, robustness 20%, design 15%, performance (measured) 15%, issues 15% (weights and formulas in rubric/rubric.toml)",
+      "description": "weighted mean of correctness 40%, robustness (minus lag penalty) 25%, design 20%, issues 15% (weights and formulas in rubric/rubric.toml); performance is not included",
       "values": {
-        "python": 8.82,
-        "go": 9.28,
-        "rust": 9.09,
-        "csharp": 9.08,
-        "java": 8.82,
-        "php": 8.13,
-        "javascript": 8.67,
-        "c": 9.13
+        "python": 9.38,
+        "go": 9.38,
+        "rust": 9.0,
+        "csharp": 9.28,
+        "java": 9.06,
+        "php": 8.76,
+        "javascript": 9.13,
+        "c": 9.1
       },
       "best": [
+        "python",
         "go"
       ],
       "ratio": {},
@@ -482,7 +483,7 @@
       "group": "QA evaluation",
       "unit": "/10",
       "better": "higher",
-      "description": "Speed and memory at every size tried, and how they scale, beyond the shared stress workload. (the evaluator's view; the QA score uses the measured performance score)",
+      "description": "Speed and memory at every size tried, and how they scale, beyond the shared stress workload. (the evaluator's view; not part of the QA score)",
       "values": {
         "python": 9.3,
         "go": 9.4,
@@ -523,24 +524,52 @@
       "scale_max": 10
     },
     {
-      "id": "perf_score",
-      "name": "Performance score (measured)",
+      "id": "lag_penalty",
+      "name": "Lag penalty on robustness",
+      "group": "QA evaluation",
+      "unit": "",
+      "better": "lower",
+      "description": "robustness points lost because the build lags: 1 per factor of 10 beyond 10 times worse than the best on its worst serving metric (mixed_rps, read_p99_ms, write_p99_ms), at most 1",
+      "values": {
+        "python": 0.0,
+        "go": 0.0,
+        "rust": 0.0,
+        "csharp": 0.0,
+        "java": 0.0,
+        "php": 0.82,
+        "javascript": 0.0,
+        "c": 0.0
+      },
+      "best": [
+        "python",
+        "go",
+        "rust",
+        "csharp",
+        "java",
+        "javascript",
+        "c"
+      ],
+      "ratio": {}
+    },
+    {
+      "id": "qa_robustness_adj",
+      "name": "Robustness (minus lag penalty)",
       "group": "QA evaluation",
       "unit": "/10",
       "better": "higher",
-      "description": "from the shared stress workload: per metric 10 at the run's best, 0 at 10 times worse (log scale), weighted mean over the metrics",
+      "description": "the evaluator's robustness score minus the lag penalty; what the QA score uses",
       "values": {
-        "python": 5.54,
-        "go": 8.65,
-        "rust": 9.5,
-        "csharp": 7.93,
-        "java": 7.51,
-        "php": 3.31,
-        "javascript": 5.91,
+        "python": 9.2,
+        "go": 9.4,
+        "rust": 8.2,
+        "csharp": 9.3,
+        "java": 9.3,
+        "php": 7.78,
+        "javascript": 9.0,
         "c": 9.3
       },
       "best": [
-        "rust"
+        "go"
       ],
       "ratio": {},
       "scale_max": 10
@@ -874,6 +903,29 @@
       }
     },
     {
+      "id": "perf_score",
+      "name": "Performance score",
+      "group": "Performance",
+      "unit": "/10",
+      "better": "higher",
+      "description": "summary of the stress workload below: per metric 10 at the run's best, 0 at 10 times worse (log scale), weighted mean over the metrics; not part of the QA score",
+      "values": {
+        "python": 5.88,
+        "go": 8.94,
+        "rust": 9.47,
+        "csharp": 8.22,
+        "java": 7.68,
+        "php": 3.69,
+        "javascript": 6.01,
+        "c": 9.06
+      },
+      "best": [
+        "rust"
+      ],
+      "ratio": {},
+      "scale_max": 10
+    },
+    {
       "id": "perf_directory_calls",
       "name": "directory_calls",
       "group": "Performance",
@@ -938,37 +990,6 @@
       }
     },
     {
-      "id": "perf_read_p50_ms",
-      "name": "read_p50_ms",
-      "group": "Performance",
-      "unit": "ms",
-      "better": "lower",
-      "description": "read latency: median (p50) of the same fixed-rate reads (600 reads/s plus 150 bookings/s, 15 s)",
-      "values": {
-        "python": 0.564,
-        "go": 0.505,
-        "rust": 0.425,
-        "csharp": 0.515,
-        "java": 0.484,
-        "php": 43.216,
-        "javascript": 0.52,
-        "c": 0.455
-      },
-      "best": [
-        "rust"
-      ],
-      "ratio": {
-        "python": 1.33,
-        "go": 1.19,
-        "rust": 1.0,
-        "csharp": 1.21,
-        "java": 1.14,
-        "php": 101.68,
-        "javascript": 1.22,
-        "c": 1.07
-      }
-    },
-    {
       "id": "perf_read_p99_ms",
       "name": "read_p99_ms",
       "group": "Performance",
@@ -1027,37 +1048,6 @@
         "java": 22.8,
         "php": 52.16,
         "javascript": 5.08,
-        "c": 1.0
-      }
-    },
-    {
-      "id": "perf_write_p50_ms",
-      "name": "write_p50_ms",
-      "group": "Performance",
-      "unit": "ms",
-      "better": "lower",
-      "description": "write latency: median (p50) of the same fixed-rate (durable) bookings (150 bookings/s plus 600 reads/s, 15 s)",
-      "values": {
-        "python": 2.505,
-        "go": 2.259,
-        "rust": 2.015,
-        "csharp": 2.117,
-        "java": 2.039,
-        "php": 1.742,
-        "javascript": 2.131,
-        "c": 1.131
-      },
-      "best": [
-        "c"
-      ],
-      "ratio": {
-        "python": 2.21,
-        "go": 2.0,
-        "rust": 1.78,
-        "csharp": 1.87,
-        "java": 1.8,
-        "php": 1.54,
-        "javascript": 1.88,
         "c": 1.0
       }
     },

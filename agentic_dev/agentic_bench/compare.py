@@ -3,8 +3,9 @@
 Every metric is compared on its own: its value per technology, which technologies
 have the best value, and, for costs and performance, how many times worse than the
 best each one is. The one composite is the QA score (`qa_score`): the weighted mean
-of the evaluator's correctness, robustness and design scores, the measured performance
-score and the issues score, weights from rubric.toml [score]. There is no overall ranking.
+of the evaluator's correctness, robustness (minus a penalty for a build that lags
+unacceptably) and design scores and the issues score, weights from rubric.toml [score].
+Performance is reported on its own (metrics plus a performance score). No overall ranking.
 """
 from __future__ import annotations
 
@@ -107,28 +108,52 @@ def perf_scores(rubric: dict, perf_metrics: list[dict], techs: list[str]) -> dic
     return out
 
 
-def qa_components(rubric: dict, card: dict | None, perf: float | None = None) -> dict[str, float | None]:
-    """The QA score's components for one technology: the evaluator's scores (performance
-    replaced by the measured `perf`) and the issues score."""
-    scores = (card or {}).get("scores") or {}
+def lag_penalties(rubric: dict, perf_metrics: list[dict], techs: list[str]) -> dict[str, float | None]:
+    """Robustness penalty per technology (rubric.toml [lag]): if its worst serving metric
+    ([lag].metrics; all directional perf metrics when unset) is more
+    than `threshold` times worse than the run's best, `per_decade` per further factor of 10,
+    at most `max`. 0 when it is within the threshold, None without perf measurements."""
+    cfg = rubric.get("lag") or {}
+    thr = float(cfg.get("threshold", 10.0))
+    per = float(cfg.get("per_decade", 1.0))
+    cap = float(cfg.get("max", 1.0))
+    only = {f"perf_{n}" for n in cfg.get("metrics") or []}
     out: dict[str, float | None] = {}
-    for cid in qa_weights(rubric):
-        if cid == "performance":
-            out[cid] = perf
-        elif cid == "issues":
-            out[cid] = issues_score(rubric, card)
-        else:
-            e = scores.get(cid)
-            out[cid] = float(e["score"]) if isinstance(e, dict) and _num(e.get("score")) else None
+    for t in techs:
+        rs = [float(m["ratio"][t]) for m in perf_metrics
+              if m.get("better") in ("higher", "lower") and (not only or m["id"] in only)
+              and _num((m.get("ratio") or {}).get(t))]
+        if not rs:
+            out[t] = None
+            continue
+        worst = max(rs)
+        out[t] = round(min(cap, per * math.log10(worst / thr)), 2) if worst > thr else 0.0
     return out
 
 
-def qa_score(rubric: dict, card: dict | None, perf: float | None = None) -> float | None:
+def qa_components(rubric: dict, card: dict | None, lag: float | None = None) -> dict[str, float | None]:
+    """The QA score's components for one technology: the evaluator's scores (robustness
+    minus the lag penalty) and the issues score."""
+    scores = (card or {}).get("scores") or {}
+    out: dict[str, float | None] = {}
+    for cid in qa_weights(rubric):
+        if cid == "issues":
+            out[cid] = issues_score(rubric, card)
+            continue
+        e = scores.get(cid)
+        v = float(e["score"]) if isinstance(e, dict) and _num(e.get("score")) else None
+        if cid == "robustness" and v is not None and lag:
+            v = round(max(0.0, v - lag), 2)
+        out[cid] = v
+    return out
+
+
+def qa_score(rubric: dict, card: dict | None, lag: float | None = None) -> float | None:
     """Weighted mean (0-10) of qa_components(), weights from rubric.toml [score]. A missing
     component is left out and the remaining weights are renormalized; None without a scorecard."""
     if card is None:
         return None
-    comp = qa_components(rubric, card, perf)
+    comp = qa_components(rubric, card, lag)
     total = wsum = 0.0
     for cid, w in qa_weights(rubric).items():
         if _num(comp.get(cid)) and w > 0:
@@ -270,42 +295,53 @@ def compute(rubric: dict, data: dict[str, dict]) -> dict:
             if isinstance(m, dict) and m.get("name"):
                 perf.setdefault(m["name"], {"meta": m, "values": {}})["values"][t] = \
                     float(m["value"]) if _num(m.get("value")) else None
+    hidden = set((rubric.get("performance") or {}).get("exclude") or [])
     for name, p in sorted(perf.items()):
+        if name in hidden:
+            continue
         meta = p["meta"]
         vals = {t: p["values"].get(t) for t in techs}
         perf_ms.append(metric(f"perf_{name}", name, GROUPS[4], vals, unit=meta.get("unit", ""),
                               better=meta.get("better") if meta.get("better") in ("higher", "lower") else None,
                               ratio=True, description=meta.get("description", "")))
-    metrics += perf_ms
     measured = perf_scores(rubric, perf_ms, techs)
+    lag = lag_penalties(rubric, perf_ms, techs)
+    metrics.append(metric("perf_score", "Performance score", GROUPS[4], measured, unit="/10", better="higher",
+                          scale_max=10,
+                          description="summary of the stress workload below: per metric 10 at the run's best, 0 at "
+                                      f"{float((rubric.get('performance') or {}).get('zero_at', 10)):g} times worse "
+                                      "(log scale), weighted mean over the metrics; not part of the QA score"))
+    metrics += perf_ms
 
-    # ---- QA evaluation (after performance: the QA score uses the measured performance score)
+    # ---- QA evaluation (after performance: robustness takes the lag penalty)
     weights = qa_weights(rubric)
     wtot = sum(weights.values()) or 1.0
     cards = {t: data[t].get("scorecard") for t in techs}
-    names = {"correctness": "correctness", "robustness": "robustness", "design": "design",
-             "performance": "performance (measured)", "issues": "issues"}
+    lcfg = rubric.get("lag") or {}
+    names = {"robustness": "robustness (minus lag penalty)"}
     qa: list[dict] = [metric("qa_score", "QA score (weighted)", GROUPS[2],
-                             {t: qa_score(rubric, cards[t], measured.get(t)) for t in techs}, unit="/10",
+                             {t: qa_score(rubric, cards[t], lag.get(t)) for t in techs}, unit="/10",
                              better="higher", scale_max=10,
                              description="weighted mean of " + ", ".join(
                                  f"{names.get(c, c)} {w / wtot:.0%}" for c, w in weights.items())
-                             + " (weights and formulas in rubric/rubric.toml)")]
+                             + " (weights and formulas in rubric/rubric.toml); performance is not included")]
     for c in rubric["category"]:
         vals = {}
         for t in techs:
             e = ((cards[t] or {}).get("scores") or {}).get(c["id"])
             vals[t] = float(e["score"]) if isinstance(e, dict) and _num(e.get("score")) else None
-        extra = " (the evaluator's view; the QA score uses the measured performance score)" \
-            if c["id"] == "performance" else ""
+        extra = " (the evaluator's view; not part of the QA score)" if c["id"] == "performance" else ""
         qa.append(metric(f"qa_{c['id']}", f"QA: {c['name']}", GROUPS[2], vals, unit="/10", better="higher",
                          scale_max=10, description=c.get("summary", "") + extra))
-    qa.append(metric("perf_score", "Performance score (measured)", GROUPS[2],
-                     {t: (measured.get(t) if cards[t] is not None or measured.get(t) is not None else None)
+    qa.append(metric("lag_penalty", "Lag penalty on robustness", GROUPS[2],
+                     {t: (lag.get(t) if cards[t] is not None else None) for t in techs}, better="lower",
+                     description=f"robustness points lost because the build lags: {float(lcfg.get('per_decade', 1)):g} "
+                                 f"per factor of 10 beyond {float(lcfg.get('threshold', 10)):g} times worse than the "
+                                 f"best on its worst serving metric ({', '.join(lcfg.get('metrics') or []) or 'any'}), at most {float(lcfg.get('max', 1)):g}"))
+    qa.append(metric("qa_robustness_adj", "Robustness (minus lag penalty)", GROUPS[2],
+                     {t: qa_components(rubric, cards[t], lag.get(t)).get("robustness") if cards[t] else None
                       for t in techs}, unit="/10", better="higher", scale_max=10,
-                     description="from the shared stress workload: per metric 10 at the run's best, 0 at "
-                                 f"{float((rubric.get('performance') or {}).get('zero_at', 10)):g} times worse "
-                                 "(log scale), weighted mean over the metrics"))
+                     description="the evaluator's robustness score minus the lag penalty; what the QA score uses"))
     pen = issue_penalties(rubric)
     qa.append(metric("issues_score", "Issues score", GROUPS[2],
                      {t: issues_score(rubric, cards[t]) for t in techs}, unit="/10", better="higher", scale_max=10,

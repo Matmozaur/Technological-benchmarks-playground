@@ -37,8 +37,9 @@ contract, update ARCHITECTURE.md, the code and the tests in the same change.
 4. **Measure, don't judge, where possible.** Harness runs, usage numbers and the
    comparison belong to the helper. Every metric is reported and compared on its
    own; the **only composite is the QA score** (weighted mean of the evaluator's
-   correctness, robustness and design, the measured performance score and the issues
-   score; weights in `rubric/rubric.toml`, computed in `compare.qa_score`).
+   correctness, robustness minus a lag penalty, and design, plus the issues score;
+   weights in `rubric/rubric.toml`, computed in `compare.qa_score`). Performance is
+   reported on its own, with a 0–10 performance score as its summary, outside the QA score.
    **No overall ranking.** Tool calls and time are recorded exactly as the completion notices report them,
    tokens and cost come from the builder's transcript (`usage.py`; the notice's token number is only the final context size),
    and the exact model ID exactly as the subagent's `MODEL_ID:` line reports it (missing = `null`, never guessed).

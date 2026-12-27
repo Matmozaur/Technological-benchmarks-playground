@@ -417,7 +417,7 @@ class MeetingRoomsHarnessTest(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         doc = json.loads((self.tmp / "out_perf" / "perf.json").read_text())
         self.assertEqual({m["name"] for m in doc["metrics"]},
-                         {"startup_s", "mixed_rps", "read_p50_ms", "read_p99_ms", "write_p50_ms", "write_p99_ms",
+                         {"startup_s", "mixed_rps", "read_p99_ms", "write_p99_ms",
                           "directory_calls"})
         for m in doc["metrics"]:
             self.assertIsNotNone(m["value"], m)

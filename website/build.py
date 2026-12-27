@@ -41,7 +41,8 @@ TITLES = {"qa_score": "QA score", "acceptance_pass_rate": "Acceptance tests pass
           "perf_mixed_rps": "Mixed throughput", "perf_write_rps": "Write throughput",
           "perf_mixed_p99_ms": "Mixed load p99 latency", "perf_directory_calls": "Upstream calls"}
 UNIT_SUFFIX = re.compile(r"_(ms|s|mb|rps)$")    # for metrics without a title above
-BLURBS = {"qa_score": "Weighted mean of the evaluator's correctness, robustness and design, measured performance and found issues.",
+BLURBS = {"perf_score": "Summary of the stress workload: per metric 10 at the run's best, 0 at 10 times worse (log scale), weighted mean. Not part of the QA score.",
+          "qa_score": "Weighted mean of the evaluator's correctness, robustness and design and the issues found; performance is shown separately.",
           "acceptance_pass_rate": "Share of the task's shared black-box tests that the build passes.",
           "cost_usd": "API list price of every token the builder agent used.",
           "minutes": "How long the builder agent worked. Builders run in parallel on one machine."}
@@ -235,7 +236,8 @@ def index_html(runs: list[dict]) -> str:
     names: dict[str, str] = {}
     for r in reversed(runs):    # the newest run's label wins
         names.update({t: short_name(r["labels"].get(t, t)) for t in r["techs"]})
-    perf = sorted({i for r in runs for i, m in r["metrics"].items() if m["group"] == "Performance"})
+    perf = sorted({i for r in runs for i, m in r["metrics"].items() if m["group"] == "Performance"},
+                  key=lambda i: (i != "perf_score", i))                 # the summary score first
     head = [x for x in (rank(runs, i) for i in HEADLINE) if x]
     speed = [x for x in (rank(runs, i) for i in perf) if x]
     if runs:
@@ -281,7 +283,7 @@ Then every result is rebuilt, tested and graded the same way.</p>
 <li><b>Test.</b> Every delivery is rebuilt from a clean copy, then runs the task's shared acceptance tests and stress workload. No model is involved.</li>
 <li><b>Grade.</b> A separate evaluator agent per technology attacks the program with invalid input and stress, reviews the code, and scores it from 0 to 10 with evidence.</li>
 </ol>
-<p>The QA score is the weighted mean of the evaluator's correctness, robustness and design scores, the performance measured on the stress workload and a score for the issues found: {weights}.</p>
+<p>The QA score is the weighted mean of the evaluator's correctness, robustness and design scores and a score for the issues found: {weights}. Performance is not part of it: a build that serves more than 10 times slower than the best loses up to 1 robustness point (lag penalty), and the measured performance is ranked in its own section.</p>
 <h3>Read the numbers with care</h3>
 <ul>
 <li>One run is one sample. Agents vary between attempts, so small gaps may be noise.</li>
