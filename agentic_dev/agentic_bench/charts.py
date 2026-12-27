@@ -50,6 +50,8 @@ def fmt(v, unit: str = "") -> str:
         return f"{v:.0f}%" if float(v).is_integer() else f"{v:.1f}%"
     if unit == "/10":
         return f"{v:g}"
+    if unit == "$":
+        return f"${v:,.2f}"
     if unit in ("x", "×"):
         return f"{v:.2f}×"
     a = abs(v)

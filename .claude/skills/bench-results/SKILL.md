@@ -1,6 +1,6 @@
 ---
 name: bench-results
-description: Interpret and compare agentic_bench results - every metric side by side (acceptance tests, clean rebuild, QA scores and issues, builder tokens/tool calls/time, stress-workload performance) plus the weighted QA score, quality versus cost and time, QA findings, and comparisons across runs. Uses the bench-results MCP server when available, otherwise reads runs/<id>/ files. Use when the user asks how technologies compare, where each is strong or weak, at what cost, or how runs differ.
+description: Interpret and compare agentic_bench results - every metric side by side (acceptance tests, clean rebuild, QA scores and issues, builder cost/tokens/tool calls/time, stress-workload performance) plus the weighted QA score, quality versus cost and time, QA findings, and comparisons across runs. Uses the bench-results MCP server when available, otherwise reads runs/<id>/ files. Use when the user asks how technologies compare, where each is strong or weak, at what cost, or how runs differ.
 argument-hint: "[run_id ...]"
 ---
 
@@ -25,26 +25,26 @@ Otherwise read (from `agentic_dev/`):
 ```
 runs/<id>/results.json                 metrics[]: id, name, group, unit, better, values{tech}, best[], ratio{tech}, detail{tech}
 runs/<id>/report.html                  the report with charts (open in a browser); report.md + charts/*.svg are the same
-runs/<id>/builds/<tech>/build.json     build status, delivery problems, tokens, tool calls, time, LOC, extensions
+runs/<id>/builds/<tech>/build.json     build status, delivery problems, usage (tokens, cost), tool calls, time, LOC, extensions
 runs/<id>/qa/<tech>/scorecard.json     QA scores with justifications, issues
 runs/<id>/qa/<tech>/harness_results/   summary.json, acceptance.json (per test), perf.json
 ```
 
 Metric groups: Correctness (delivery contract, clean rebuild, own tests, shared
 acceptance pass rate), Acceptance tests by tag, QA evaluation (weighted QA score, four
-0–10 scores, issue counts by severity), Builder agent (tokens, tool calls, time, LOC, tooling
+0–10 scores, issue counts by severity), Builder agent (cost, tokens, tool calls, time, LOC, tooling
 added), Performance (every stress-workload metric). `ratio` = how many times worse
 than the best, for costs and performance.
 
 ## What to report
 
 1. **Headline table**: per technology the acceptance pass rate, clean rebuild, QA
-   score and the four QA scores, critical/major issues, tokens, time and the main perf metric. Mark the best
+   score and the four QA scores, critical/major issues, cost, time and the main perf metric. Mark the best
    per metric; no totals.
 2. **Strengths and weaknesses** per technology: where it is best, where it is far
    behind (ratio ≥ 2, or a pass-rate gap of more than about 10 points).
 3. **Quality against cost and time**: which builds reach a high pass rate and QA
-   score with few tokens and little time, and which spent the most for what.
+   score at low cost and in little time, and which spent the most for what.
 4. **Findings**: critical and major issues, failing test tags, a failed clean
    rebuild, tooling the builders added. Where a QA score and the matching
    measurement disagree sharply, say so.

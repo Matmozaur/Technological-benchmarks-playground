@@ -50,7 +50,8 @@ def write_json(path: Path, data) -> None:
 def build_json(tech, tokens, status="succeeded", problems=()):
     return {"technology": tech, "status": status, "agent_status": "completed", "model": "opus",
             "delivery_valid": not problems, "delivery_problems": list(problems), "workspace": "/x",
-            "totals": {"total_tokens": tokens, "tool_calls": 40, "wall_clock_s": 330.0},
+            "totals": {"context_tokens": 9, "tool_calls": 40, "wall_clock_s": 330.0},
+            "usage": {"total": tokens, "cost_usd": 1.25},
             "artifacts": {"files": 10, "loc_total": 500, "loc_by_ext": {".py": 500}, "test_files": 2},
             "extensions": {"skills": ["fixtures"], "agents": [], "logged": True}}
 
@@ -343,7 +344,7 @@ class ToolTests(ServerTestBase):
         go = next(t for t in data["technologies"] if t["technology"] == "go")
         self.assertEqual(go["build_status"], "failed")
         self.assertFalse(go["delivery_valid"])
-        self.assertEqual(go["tokens"], 450000)
+        self.assertEqual((go["tokens"], go["cost_usd"]), (450000, 1.25))
         self.assertEqual(go["acceptance"], "35/40")
         self.assertTrue(go["clean_rebuild"])
         self.assertTrue(go["scorecard_valid"])

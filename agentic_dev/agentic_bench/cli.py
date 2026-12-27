@@ -6,6 +6,7 @@
   qa-prepare    clean rebuild + shared harness for every build, evaluator briefs
   qa-harness    specs with an open interface: shared suites through the evaluators' adapters
   qa-record     after an evaluator finished: validate and store its scorecard
+  remeasure     tokens, cost and lines of code of recorded builds again (free)
   finalize      results.json, report.md, report.html and charts (free; rerun any time)
   status | list | doctor
 """
@@ -21,7 +22,7 @@ from .config import load_config
 
 def _usage(p: argparse.ArgumentParser, model: bool = False) -> None:
     p.add_argument("--status", default="completed", choices=workflow.AGENT_STATUSES, help="how the subagent ended")
-    p.add_argument("--tokens", type=int, help="total_tokens from the completion notice")
+    p.add_argument("--tokens", type=int, help="total_tokens from the completion notice (the final context size)")
     p.add_argument("--tool-uses", type=int, help="tool_uses from the completion notice")
     p.add_argument("--duration-ms", type=int, help="duration_ms from the completion notice")
     p.add_argument("--model-id", help="exact model ID from the subagent's final `MODEL_ID: <id>` line "
@@ -61,7 +62,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("run_id")
     p.add_argument("tech")
     _usage(p)
-    for name in ("finalize", "status"):
+    for name in ("remeasure", "finalize", "status"):
         sub.add_parser(name).add_argument("run_id")
     sub.add_parser("list")
     sub.add_parser("doctor")
@@ -86,6 +87,8 @@ def main(argv: list[str] | None = None) -> int:
             out = w.qa_harness(cfg, args.run_id, args.tech)
         elif args.cmd == "qa-record":
             out = w.qa_record(cfg, args.run_id, args.tech, **usage())
+        elif args.cmd == "remeasure":
+            out = w.remeasure(cfg, args.run_id)
         elif args.cmd == "finalize":
             out = w.finalize(cfg, args.run_id)
         elif args.cmd == "status":

@@ -25,7 +25,7 @@ development**, as a Claude Code workflow run from this repository:
    stress workload on it. Then one evaluator per technology tests invalid input, weird
    behaviour and stress, reviews the design and scores it 0–10 on four criteria. The result is
    a report with charts that puts every metric side by side: acceptance pass rate, clean
-   rebuild, QA scores and issues, builder tokens, tool calls and time, and the stress-workload
+   rebuild, QA scores and issues, builder cost, tokens, tool calls and time, and the stress-workload
    performance, plus a weighted QA score (weights in `agentic_dev/rubric/rubric.toml`), with
    quality plotted against cost and time. There is no overall ranking.
 

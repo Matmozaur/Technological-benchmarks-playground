@@ -170,7 +170,7 @@ Markdown).
 | Correctness | delivery contract met, clean rebuild, own tests pass, shared acceptance pass rate |
 | Acceptance tests by tag | pass rate per test tag: functional, edge case, invalid input, robustness, … |
 | QA evaluation | the weighted QA score; the evaluator's 0–10 scores for correctness, robustness, performance and design; issues found by severity |
-| Builder agent | tokens (final context size, [not cost](#known-problems)), tool calls, time, lines of code, skills/agents it added |
+| Builder agent | cost (API list price), tokens (summed over every request), tool calls, time, lines of code (without installed dependencies), skills/agents it added |
 | Performance | program size (MB on disk after the clean rebuild: sources, build outputs and installed dependencies, without build caches), then every metric of the spec's stress workload (wall time, memory, start-up, throughput, fixed-rate p99 latency, …) |
 
 HTTP latency is measured only at a **fixed request rate** that is the same for
@@ -182,15 +182,16 @@ Charts (light and dark mode, hover for exact values and ratios):
 
 * pass rate, overall and by test tag;
 * QA scores and issue counts;
-* builder tokens, tool calls, time and lines of code;
-* quality against cost and time: four scatters, builder tokens and builder time
+* builder cost, tokens, tool calls, time and lines of code;
+* quality against cost and time: four scatters, builder cost and builder time
   each against the acceptance pass rate and the QA score (report.md also has them
   as a table);
 * one panel per performance metric.
 
 Each technology keeps one color in every chart. QA anchors are in
 [rubric/RUBRIC.md](rubric/RUBRIC.md). `python3 -m agentic_bench finalize <run_id>`
-regenerates the report for free.
+regenerates the report for free. `remeasure <run_id>` first reads tokens, cost and lines
+of code again from the transcripts and workspaces, as long as those still exist.
 
 ## Fairness and isolation
 
@@ -208,7 +209,7 @@ regenerates the report for free.
 | Path | Contents |
 | --- | --- |
 | `runs/<id>/run.json`, `spec/` | Run metadata and statuses; frozen spec |
-| `runs/<id>/builds/<tech>/build.json` | Delivery check, tokens, tool calls, time, LOC, self-added tooling |
+| `runs/<id>/builds/<tech>/build.json` | Delivery check, tokens and cost, tool calls, time, LOC, self-added tooling |
 | `runs/<id>/qa/<tech>/` | `harness_results/`, `scorecard.json`, `QA_REPORT.md`, `evidence/`, `qa.json` |
 | `runs/<id>/results.json` | Every metric per technology, with best values and ratios |
 | `runs/<id>/report.html`, `report.md`, `charts/` | The report with charts |
@@ -232,37 +233,35 @@ except for very large gaps. Reviewed on 2026-12-27 against the 16 builds recorde
 | Memory, program size | good for large gaps | runtimes outside the delivery (Python, .NET, JVM) are not in the size |
 | Throughput | only for slow builds | capped by the load client, see below |
 | Builder time | rough | parallel builders share one machine and the API's speed varies |
-| Builder tokens | not a cost | see below |
+| Builder cost, tokens | good | summed over every request in the transcript; the cost is the API list price, not what a subscription costs you |
 
 ### Known problems
 
-Most important first. The first four affect numbers in existing reports.
+Most important first. The first three affect numbers in existing reports.
+
+(Fixed on 2026-12-27: "Builder tokens" was only the final context size and was called the
+cost, and lines of code included installed dependencies. Reports from before then show the
+old numbers until you run `remeasure <run_id>` and `finalize <run_id>`, both free.)
 
 1. **One build per technology.** Agents are stochastic, so a gap may be luck. Nothing
    repeats a build or shows the spread. Start the same `/bench-run` at least 3 times,
    better 5, and compare the runs; built-in repeats with median and range are missing.
-2. **"Builder tokens" is not the cost.** The recorded number is the size of the
-   builder's context at its last request, for all 16 builds. It leaves out that every
-   request reads the context again, and that output is priced differently. In the first
-   `booking-service` run Python shows ×1.14 the tokens of Go; summed over all requests it
-   was ×1.67. Ignore the "cost" charts until input, cached and output tokens are
-   summed from the subagent transcripts.
-3. **The load client is the bottleneck.** It is one Python process that tops out at
+2. **The load client is the bottleneck.** It is one Python process that tops out at
    about 4,000 requests/s. In the latest run, seven of eight technologies
    landed between 3,581 and 3,982 req/s, so that order means nothing. Only PHP
    (355) was really slower. A compiled load generator would fix it.
-4. **Lines of code can include dependencies.** `vendor/` is not skipped, so the PHP
-   build shows 248,602 lines. For the same reason its "clean" rebuild
-   started with the builder's `vendor/` already in place.
-5. **Start-up time has a 0.1 s step.** The harness checks for readiness every 0.1 s,
+3. **A "clean" rebuild can start with installed dependencies.** The QA copy leaves out
+   `node_modules` and virtualenvs but not `vendor/`, so the PHP build was
+   rebuilt with the builder's `vendor/` already in place.
+4. **Start-up time has a 0.1 s step.** The harness checks for readiness every 0.1 s,
    so 0.105 s and 0.107 s both mean "ready by the second check".
-6. **Evaluators stress-test in parallel** (`qa.max_parallel = 3`), so the timings behind
+5. **Evaluators stress-test in parallel** (`qa.max_parallel = 3`), so the timings behind
    the QA performance score include contention. The shared stress workload runs one build at a
    time, but anything else running on the machine still disturbs it.
-7. **The information barrier has gaps.** The guard does not cover MCP tools (including
+6. **The information barrier has gaps.** The guard does not cover MCP tools (including
    `bench-results`, which shows the rubric and past scorecards) or relative paths in
    Bash. A search of the builder transcripts found no sign that a builder used either.
-8. **Profiles are not fully symmetric.** `typescript` names Node.js 22 and `javascript`
+7. **Profiles are not fully symmetric.** `typescript` names Node.js 22 and `javascript`
    Node.js 26; `cpp` may use `sudo apt-get` and `c` may not.
 
 ### Always keep in mind
@@ -273,7 +272,8 @@ Most important first. The first four affect numbers in existing reports.
   same spec text, on the same machine.
 * **A refreshed harness** (`--refresh-harness`) was changed after the builds existed.
   Every build gets the same new tests, and `run.json` records it.
-* **There is no per-subagent USD figure**; check `/cost` or your console.
+* **The builder cost uses list prices** from `[prices]` in `config.toml`. Update them when
+  prices change; the QA side has no cost figure.
 
 ## Development
 

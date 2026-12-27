@@ -187,10 +187,21 @@ def compute(rubric: dict, data: dict[str, dict]) -> dict:
     tot = {t: b[t].get("totals") or {} for t in techs}
     metrics.append(metric("build_status", "Build status", GROUPS[3], {t: b[t].get("status") for t in techs},
                           description="how the builder subagent ended: succeeded, failed or budget_exceeded"))
-    metrics.append(metric("tokens", "Builder tokens", GROUPS[3], {t: tot[t].get("total_tokens") for t in techs},
+    use = {t: b[t].get("usage") or {} for t in techs}
+    for t in techs:
+        if b[t] and not use[t]:
+            warnings.append(f"{t}: tokens and cost were not measured (no transcript when the build was recorded)")
+        elif use[t] and use[t].get("cost_usd") is None:
+            warnings.append(f"{t}: no cost, because a model it used has no entry in config.toml [prices]")
+    metrics.append(metric("cost_usd", "Builder cost", GROUPS[3], {t: use[t].get("cost_usd") for t in techs},
+                          unit="$", better="lower", ratio=True,
+                          description="API list price of every token the builder and its helper subagents used"))
+    metrics.append(metric("tokens", "Builder tokens", GROUPS[3], {t: use[t].get("total") for t in techs},
                           unit="tokens", better="lower", ratio=True,
-                          description="tokens of the builder subagent as its completion notice reports them "
-                                      "(the cost of the build)"))
+                          detail={t: f"{use[t]['output'] / 1000:.0f}K output" for t in techs if use[t]},
+                          description="input, cached and output tokens summed over every request. Each request reads "
+                                      "the context again, mostly from the cache at a fraction of the price, so this "
+                                      "is not proportional to cost"))
     metrics.append(metric("tool_calls", "Builder tool calls", GROUPS[3], {t: tot[t].get("tool_calls") for t in techs},
                           better="lower", ratio=True,
                           description="tool calls (edits, commands, reads) the builder subagent made"))
@@ -200,7 +211,8 @@ def compute(rubric: dict, data: dict[str, dict]) -> dict:
                           description="parallel builders share one machine, so times include contention"))
     metrics.append(metric("loc", "Lines of code", GROUPS[3],
                           {t: (b[t].get("artifacts") or {}).get("loc_total") for t in techs}, unit="lines",
-                          description="non-blank lines of source the builder delivered, tests included"))
+                          description="non-blank lines of source the builder delivered, tests included, "
+                                      "installed dependencies left out"))
     metrics.append(metric("tooling_added", "Skills/agents the builder added", GROUPS[3],
                           {t: (len((b[t].get("extensions") or {}).get("skills") or [])
                                + len((b[t].get("extensions") or {}).get("agents") or [])) if b[t] else None

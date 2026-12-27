@@ -33,9 +33,9 @@ GITHUB = "https://github.com/Matmozaur/Technological-benchmarks-playground"
 FILES = ("run.json", "results.json", "report.html")
 RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 PRIVATE_PATH = re.compile(r"/home/|/Users/|/mnt/[a-z]/|[A-Z]:\\Users")
-HEADLINE = ("qa_score", "acceptance_pass_rate", "tokens", "minutes")
+HEADLINE = ("qa_score", "acceptance_pass_rate", "cost_usd", "minutes")
 TITLES = {"qa_score": "QA score", "acceptance_pass_rate": "Acceptance tests passed",
-          "tokens": "Builder tokens", "minutes": "Builder time",
+          "cost_usd": "Builder cost", "minutes": "Builder time",
           "program_size_mb": "Program size", "perf_peak_rss_mb": "Peak memory", "perf_startup_s": "Start-up time",
           "perf_startup_time_ms": "Start-up time", "perf_recovery_s": "Restart with data",
           "perf_mixed_rps": "Mixed throughput", "perf_write_rps": "Write throughput",
@@ -43,7 +43,7 @@ TITLES = {"qa_score": "QA score", "acceptance_pass_rate": "Acceptance tests pass
 UNIT_SUFFIX = re.compile(r"_(ms|s|mb|rps)$")    # for metrics without a title above
 BLURBS = {"qa_score": "Weighted mean of the evaluator's scores for correctness, robustness, design and performance.",
           "acceptance_pass_rate": "Share of the task's shared black-box tests that the build passes.",
-          "tokens": "Size of the builder agent's context at the end of its work. This is not the total it used, so do not read it as cost.",
+          "cost_usd": "API list price of every token the builder agent used.",
           "minutes": "How long the builder agent worked. Builders run in parallel on one machine."}
 
 
@@ -65,6 +65,9 @@ def load_run(d: Path) -> dict:
     if "qa_score" not in metrics:
         raise SiteError(f"{d.name}: finalized by an older version (no QA score). Regenerate it: "
                         f"cd agentic_dev && python3 -m agentic_bench finalize {d.name}")
+    if "cost_usd" not in metrics:
+        raise SiteError(f"{d.name}: measured by an older version (no builder cost). Measure it again: cd agentic_dev && "
+                        f"python3 -m agentic_bench remeasure {d.name} && python3 -m agentic_bench finalize {d.name}")
     if all(v is None for v in metrics["qa_score"]["values"].values()):
         raise SiteError(f"{d.name}: no technology has a QA score yet; finish /bench-qa first")
     html = (d / "report.html").read_text(encoding="utf-8")
@@ -234,7 +237,7 @@ def index_html(runs: list[dict]) -> str:
 {standings_html(head + speed, names)}
 <p class="mute">1 is best, and equal results share a position. Runs differ in task, models and line-up, so each build is compared with the best
 build of its own run first, and those gaps are then averaged. With few runs, small differences mean little.</p>
-<h2 id="quality">Quality and effort</h2><div class="grid">{"".join(ranking_html(x, names) for x in head)}</div>
+<h2 id="quality">Quality and cost</h2><div class="grid">{"".join(ranking_html(x, names) for x in head)}</div>
 <h2 id="performance">Performance of the delivered programs</h2><div class="grid">{"".join(ranking_html(x, names) for x in speed)}</div>
 <h2 id="runs">Runs</h2><p>Bold marks the best value in the run. Each report has every metric, the charts and the QA findings.</p>
 {"".join(run_html(r) for r in runs)}"""
@@ -272,7 +275,6 @@ Then every result is rebuilt, tested and graded the same way.</p>
 <ul>
 <li>One run is one sample. Agents vary between attempts, so small gaps may be noise.</li>
 <li>QA scores are judgements by a model, backed by evidence listed in each report.</li>
-<li>Builder tokens are not the cost of a build. Every request reads the context again, and that is not counted.</li>
 <li>Throughput is capped by the load client at about 4,000 requests per second, so only clearly slower builds stand out.</li>
 <li>Start-up time is checked every 0.1 s. Smaller differences mean nothing.</li>
 <li>Performance values depend on the machine. Compare them within a run.</li>

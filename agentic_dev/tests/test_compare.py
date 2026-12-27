@@ -43,7 +43,8 @@ def perf(wall, rss):
 
 def build(tokens, valid=True):
     return {"status": "succeeded" if valid else "failed", "delivery_valid": valid,
-            "totals": {"total_tokens": tokens, "tool_calls": 10, "wall_clock_s": 600},
+            "totals": {"context_tokens": 1, "tool_calls": 10, "wall_clock_s": 600},
+            "usage": {"total": tokens, "output": 10_000, "cost_usd": tokens / 100_000},
             "artifacts": {"loc_total": 100}, "extensions": {"skills": ["x"], "agents": []}}
 
 
@@ -103,6 +104,7 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(m["clean_rebuild"]["best"], ["python", "go"])
         self.assertEqual(m["tokens"]["best"], ["rust"])                               # raw value, no capping
         self.assertEqual(m["tokens"]["ratio"], {"python": 4.0, "go": 2.0, "rust": 1.0})
+        self.assertEqual(m["cost_usd"]["values"], {"python": 2.0, "go": 1.0, "rust": 0.5})
         self.assertEqual(m["perf_wall_s"]["ratio"], {"python": 2.0, "go": 1.0})
         self.assertIsNone(m["perf_wall_s"]["values"]["rust"])
         self.assertEqual(m["qa_correctness"]["values"], {"python": 6.0, "go": 8.0, "rust": 1.0})
@@ -122,6 +124,16 @@ class CompareTest(unittest.TestCase):
         self.assertIsNone(m["acceptance_pass_rate"]["values"]["go"])
         self.assertIn("python: no valid QA scorecard, so the QA evaluation metrics are missing", r["warnings"])
         self.assertIn("go: QA was not prepared (no clean rebuild or shared tests)", r["warnings"])
+
+    def test_unmeasured_usage_is_empty_never_the_context_size(self) -> None:
+        d = data()
+        d["go"]["build"]["usage"] = None
+        d["rust"]["build"]["usage"]["cost_usd"] = None
+        r = compare.compute(RUBRIC, d)
+        m = by_id(r)
+        self.assertEqual(m["tokens"]["values"], {"python": 200_000, "go": None, "rust": 50_000})
+        self.assertEqual(m["cost_usd"]["values"], {"python": 2.0, "go": None, "rust": None})
+        self.assertEqual(len(r["warnings"]), 2)
 
 
 class ChartsTest(unittest.TestCase):
@@ -178,13 +190,14 @@ class ChartsTest(unittest.TestCase):
             md = layout.report_md.read_text()
             self.assertIn("![Correctness: shared acceptance tests](charts/correctness.svg)", md)
             self.assertIn("| Shared acceptance tests passed | ↑ higher | 90% (45/50) | **100% (50/50)** | 0% (0/50) |", md)
-            self.assertIn("| Builder tokens | ↓ lower | 200K ×4 | 100K ×2 | **50K** |", md)
+            self.assertIn("| Builder tokens | ↓ lower | 200K (10K output) ×4 | 100K (10K output) ×2 | **50K (10K output)** |", md)
+            self.assertIn("| Builder cost | ↓ lower | $2.00 ×4 | $1.00 ×2 | **$0.50** |", md)
             self.assertNotIn("Overall", md)
             self.assertIn("## Task\n\n**log-analyzer — access-log summary tool**\n\nReads access logs.\n", md)
             self.assertNotIn("Interface", md)
             self.assertIn("| QA score (weighted) | ↑ higher | 6 | **8** | 1 |", md)
             self.assertIn("![Time against QA score](charts/time_vs_qa.svg)", md)
-            self.assertIn("| Technology | Shared acceptance tests passed | QA score (weighted) | Builder tokens | Builder time |", md)
+            self.assertIn("| Technology | Shared acceptance tests passed | QA score (weighted) | Builder cost | Builder tokens | Builder time |", md)
             html = layout.report_html.read_text()
             self.assertIn("<svg", html)
             self.assertIn("<p>Second paragraph.</p>", html)
@@ -193,7 +206,7 @@ class ChartsTest(unittest.TestCase):
             self.assertIn('<td class="best">100% (50/50)</td>', html)
             self.assertIn("| program_size_mb | ↓ lower | 40 MB ×4 | **10 MB** | – |", md)
             self.assertIn("## What the metrics mean", md)
-            self.assertIn("- **Builder tokens**: tokens of the builder subagent", md)
+            self.assertIn("- **Builder tokens**: input, cached and output tokens", md)
             self.assertIn('<span class="desc">non-blank lines of source', html)
             self.assertIn("**major** (robustness): t", md)
         finally:

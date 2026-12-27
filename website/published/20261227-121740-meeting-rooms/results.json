@@ -25,7 +25,7 @@
     "javascript": "claude-opus-5-5",
     "c": "claude-opus-5-5"
   },
-  "computed_at": "2026-12-27T13:26:16+00:00",
+  "computed_at": "2026-12-27T13:39:05+00:00",
   "schema_version": "3.0",
   "technologies": [
     "python",
@@ -628,34 +628,75 @@
       "ratio": {}
     },
     {
-      "id": "tokens",
-      "name": "Builder tokens",
+      "id": "cost_usd",
+      "name": "Builder cost",
       "group": "Builder agent",
-      "unit": "tokens",
+      "unit": "$",
       "better": "lower",
-      "description": "tokens of the builder subagent as its completion notice reports them (the cost of the build)",
+      "description": "API list price of every token the builder and its helper subagents used",
       "values": {
-        "python": 82921,
-        "go": 89480,
-        "rust": 92754,
-        "csharp": 109978,
-        "java": 101924,
-        "php": 104410,
-        "javascript": 86297,
-        "c": 119767
+        "python": 0.6381,
+        "go": 0.7223,
+        "rust": 0.7702,
+        "csharp": 1.0242,
+        "java": 0.894,
+        "php": 0.7933,
+        "javascript": 0.6688,
+        "c": 1.0997
       },
       "best": [
         "python"
       ],
       "ratio": {
         "python": 1.0,
-        "go": 1.08,
-        "rust": 1.12,
-        "csharp": 1.33,
-        "java": 1.23,
-        "php": 1.26,
-        "javascript": 1.04,
-        "c": 1.44
+        "go": 1.13,
+        "rust": 1.21,
+        "csharp": 1.61,
+        "java": 1.4,
+        "php": 1.24,
+        "javascript": 1.05,
+        "c": 1.72
+      }
+    },
+    {
+      "id": "tokens",
+      "name": "Builder tokens",
+      "group": "Builder agent",
+      "unit": "tokens",
+      "better": "lower",
+      "description": "input, cached and output tokens summed over every request. Each request reads the context again, mostly from the cache at a fraction of the price, so this is not proportional to cost",
+      "values": {
+        "python": 390327,
+        "go": 414364,
+        "rust": 379148,
+        "csharp": 1162716,
+        "java": 649985,
+        "php": 676487,
+        "javascript": 444334,
+        "c": 960416
+      },
+      "best": [
+        "rust"
+      ],
+      "ratio": {
+        "python": 1.03,
+        "go": 1.09,
+        "rust": 1.0,
+        "csharp": 3.07,
+        "java": 1.71,
+        "php": 1.78,
+        "javascript": 1.17,
+        "c": 2.53
+      },
+      "detail": {
+        "python": "41K output",
+        "go": "47K output",
+        "rust": "52K output",
+        "csharp": "65K output",
+        "java": "59K output",
+        "php": "52K output",
+        "javascript": "46K output",
+        "c": "76K output"
       }
     },
     {
@@ -726,14 +767,14 @@
       "group": "Builder agent",
       "unit": "lines",
       "better": null,
-      "description": "non-blank lines of source the builder delivered, tests included",
+      "description": "non-blank lines of source the builder delivered, tests included, installed dependencies left out",
       "values": {
         "python": 1087,
         "go": 2042,
         "rust": 2080,
         "csharp": 2242,
         "java": 1940,
-        "php": 248602,
+        "php": 1663,
         "javascript": 1274,
         "c": 2888
       },

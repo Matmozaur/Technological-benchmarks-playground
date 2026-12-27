@@ -36,7 +36,8 @@ an `error` key means stop and report it.
    Leave `--model-id` out if the result has no such line (it is then recorded as
    null); never fill it in from the alias or your own model.
    Use `--status failed`, `stopped` or `max_turns` if it didn't finish normally.
-   Never invent numbers or fix a build.
+   Never invent numbers or fix a build. The helper reads the real token use and cost from
+   the builder's transcript; if it answers `no transcript found`, tell the user.
 5. **Report:** `python3 -m agentic_bench status <run_id>` as a short table, then
    suggest the next step, ideally in a fresh session with another model:
    `/bench-qa <run_id>` (QA defaults to opus).

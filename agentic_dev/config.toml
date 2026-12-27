@@ -4,6 +4,7 @@
 [paths]
 runs_dir = "runs"          # measured outputs, written only by the helper (gitignored, hook-protected)
 work_dir = "work"          # where the subagents work (gitignored)
+transcripts_dir = ""       # Claude Code transcripts, read for token usage ("" = $CLAUDE_CONFIG_DIR or ~/.claude, projects/)
 
 [build]
 model = "sonnet"           # default builder model: sonnet | opus | haiku | fable
@@ -24,3 +25,22 @@ perf_scale = 1.0           # HARNESS_PERF_SCALE for the shared perf workload (sa
 
 [report]
 rubric = "rubric/rubric.toml"   # the QA evaluator's four criteria
+
+# List prices in USD per million tokens, for the builder cost. Source, checked 2026-12-27:
+# https://platform.claude.com/docs/en/about-claude/pricing
+# A model without an entry gets no cost. Costs are fixed when a build is recorded.
+[prices]
+claude-fable-5-2  = { input = 8, cache_write = 10, cache_write_1h = 16, cache_read = 0.20, output = 40 }
+claude-opus-5-6   = { input = 4, cache_write = 5, cache_write_1h = 8, cache_read = 0.20, output = 20 }
+claude-opus-5-5   = { input = 4, cache_write = 5, cache_write_1h = 8, cache_read = 0.20, output = 20 }
+claude-sonnet-5-6 = { input = 2, cache_write = 2.50, cache_write_1h = 4, cache_read = 0.10, output = 10 }
+claude-sonnet-5-5 = { input = 2, cache_write = 2.50, cache_write_1h = 4, cache_read = 0.10, output = 10 }
+
+[prices.claude-haiku-5-5]  # requests with a longer prompt pay the second price
+input = 0.10
+cache_write = 0.125
+cache_write_1h = 0.20
+cache_read = 0.01
+output = 0.50
+long_prompt_over = 100_000
+long_prompt = { input = 0.50, cache_write = 0.625, cache_write_1h = 1, cache_read = 0.05, output = 2.50 }

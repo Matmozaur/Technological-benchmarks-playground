@@ -155,7 +155,7 @@ sequenceDiagram
   configurable effort level (default medium); exact model IDs go into the run, see
   [agentic_dev/config.toml](../agentic_dev/config.toml).
 - **The report** puts every metric side by side (acceptance, clean rebuild, QA scores
-  and issues, builder tokens, tool calls and time, stress performance), adds a weighted
+  and issues, builder cost, tokens, tool calls and time, stress performance), adds a weighted
   QA score, score and correctness against cost and against time charts, and the task
   description.
 

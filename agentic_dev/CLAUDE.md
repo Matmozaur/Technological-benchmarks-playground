@@ -38,7 +38,8 @@ contract, update ARCHITECTURE.md, the code and the tests in the same change.
    comparison belong to the helper. Every metric is reported and compared on its
    own; the **only composite is the QA score** (weighted mean of the four QA
    criteria, weights in `rubric/rubric.toml`, computed in `compare.qa_score`).
-   **No overall ranking.** Usage is recorded exactly as the completion notices report it,
+   **No overall ranking.** Tool calls and time are recorded exactly as the completion notices report them,
+   tokens and cost come from the builder's transcript (`usage.py`; the notice's token number is only the final context size),
    and the exact model ID exactly as the subagent's `MODEL_ID:` line reports it (missing = `null`, never guessed).
    Defaults: builder `sonnet`, QA `opus`, effort `medium` (`config.toml`).
 5. **Keep it small.** Two flows, two subagents, four specs, one report. Add a metric
@@ -54,6 +55,7 @@ make test                                        # always run after changes (fre
 python3 -m unittest tests.test_workflow -v       # a single module
 python3 -m agentic_bench doctor                  # environment check
 python3 -m agentic_bench finalize <run_id>       # regenerate results.json and the report for free
+python3 -m agentic_bench remeasure <run_id>      # tokens, cost, LOC again (then finalize), free
 ```
 
 * Changing metrics or charts: edit `agentic_bench/compare.py`, `report.py` or

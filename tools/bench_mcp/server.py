@@ -331,7 +331,8 @@ def tool_agentic_run_status(args):
         totals = b.get("totals") or {}
         acc = h.get("acceptance") or {}
         techs.append({"technology": tech, "build_status": b.get("status"), "delivery_valid": b.get("delivery_valid"),
-                      "delivery_problems": b.get("delivery_problems") or [], "tokens": totals.get("total_tokens"),
+                      "delivery_problems": b.get("delivery_problems") or [], "tokens": (b.get("usage") or {}).get("total"),
+                      "cost_usd": (b.get("usage") or {}).get("cost_usd"),
                       "tool_calls": totals.get("tool_calls"), "wall_clock_s": totals.get("wall_clock_s"),
                       "loc": (b.get("artifacts") or {}).get("loc_total"), "extensions": b.get("extensions") or {},
                       "clean_rebuild": ((h.get("build") or {}).get("exit_code") == 0) if h else None,
@@ -340,9 +341,10 @@ def tool_agentic_run_status(args):
                       "qa_tokens": (q.get("totals") or {}).get("total_tokens")})
     lines = [f"Run {run.name}: spec {ov['spec']}, builder {ov['builder_model']}, QA {ov['qa_model'] or '-'}; "
              f"report: {ov['report'] or 'not yet'}", "",
-             md_table(["technology", "build", "delivery ok", "tokens", "tool calls", "minutes", "LOC",
+             md_table(["technology", "build", "delivery ok", "cost $", "tokens", "tool calls", "minutes", "LOC",
                        "clean rebuild", "acceptance", "QA"],
-                      [[t["technology"], t["build_status"] or "-", fmt_num(t["delivery_valid"]), fmt_num(t["tokens"]),
+                      [[t["technology"], t["build_status"] or "-", fmt_num(t["delivery_valid"]),
+                        fmt_num(t["cost_usd"], 2), fmt_num(t["tokens"]),
                         fmt_num(t["tool_calls"]), fmt_num((t["wall_clock_s"] or 0) / 60, 1) if t["wall_clock_s"] else "-",
                         fmt_num(t["loc"]), fmt_num(t["clean_rebuild"]), t["acceptance"] or "-", t["qa_status"] or "-"]
                        for t in techs])]
@@ -495,7 +497,7 @@ TOOLS = {
     "agentic_run_status": {
         "title": "agentic_dev run status",
         "description": "Detailed status of one agentic_dev run: per technology the build status, "
-                       "delivery problems, builder tokens, tool calls, time, lines of code, tooling the "
+                       "delivery problems, builder cost, tokens, tool calls, time, lines of code, tooling the "
                        "builder added, clean-rebuild result, shared acceptance counts and QA status.",
         "inputSchema": {"type": "object", "properties": {"run_id": RUN_ID_SCHEMA},
                         "required": ["run_id"], "additionalProperties": False},
@@ -507,7 +509,7 @@ TOOLS = {
                        "on its own (no overall ranking): shared acceptance pass rate "
                        "(overall and per test tag), clean rebuild, the weighted QA score, the four QA scores "
                        "and issue counts, builder "
-                       "tokens, tool calls, time and lines of code, and every stress-workload metric, with "
+                       "cost, tokens, tool calls, time and lines of code, and every stress-workload metric, with "
                        "the best value marked and the ratio to the best.",
         "inputSchema": {"type": "object", "properties": {
             "run_id": RUN_ID_SCHEMA,
@@ -536,7 +538,7 @@ TOOLS = {
             "run_ids": {"type": "array", "items": RUN_ID_SCHEMA, "minItems": 1, "maxItems": 20,
                         "description": "Run ids to compare (2 or more recommended)."},
             "metric": {"type": "string", "description": "Metric id from results.json, e.g. acceptance_pass_rate, "
-                                                        "tokens, tool_calls, minutes, qa_robustness, issues_critical, "
+                                                        "cost_usd, tokens, tool_calls, minutes, qa_robustness, issues_critical, "
                                                         "perf_peak_rss_mb."}},
             "required": ["run_ids"], "additionalProperties": False},
         "handler": tool_agentic_compare_runs,

@@ -36,7 +36,7 @@ class WorkflowTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="abench-wf-"))
         self.sets = ["--set", f'paths.runs_dir="{self.tmp / "runs"}"', "--set", f'paths.work_dir="{self.tmp / "work"}"',
-                     "--set", "harness.perf_scale=0.01"]
+                     "--set", "harness.perf_scale=0.01", "--set", f'paths.transcripts_dir="{self.tmp / "transcripts"}"']
 
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -54,6 +54,15 @@ class WorkflowTest(unittest.TestCase):
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         for s in (ws / "scripts").glob("*.sh"):
             s.chmod(0o755)
+
+    def transcript(self, prompt: str, output: int) -> None:
+        """Stand-in for the transcript Claude Code writes for a builder."""
+        d = self.tmp / "transcripts" / "project" / "session" / "subagents"
+        d.mkdir(parents=True, exist_ok=True)
+        usage = {"input_tokens": 0, "cache_read_input_tokens": 100_000, "output_tokens": output}
+        entries = [{"type": "user", "timestamp": "2026-01-01", "message": {"content": prompt}},
+                   {"type": "assistant", "message": {"id": "m1", "model": "claude-sonnet-5-6", "usage": usage}}]
+        (d / f"agent-{output}.jsonl").write_text("\n".join(map(json.dumps, entries)))
 
     @needs_spec("smoke-wordfreq")
     def test_full_run(self) -> None:
@@ -74,6 +83,11 @@ class WorkflowTest(unittest.TestCase):
         rec = self.cli("record-build", "r1", "python", "--tokens", "200000", "--tool-uses", "80",
                        "--duration-ms", "600000", "--model-id", "claude-sonnet-5-6")
         self.assertEqual((rec["status"], rec["model_id"]), ("succeeded", "claude-sonnet-5-6"))
+        self.assertIn("no transcript", rec["usage"])
+        self.transcript(py["agent_prompt"], 50_000)
+        again = self.cli("remeasure", "r1")["technologies"]
+        self.assertEqual([(t["technology"], t["usage"]["total"], t["usage"]["cost_usd"]) for t in again],
+                         [("python", 150_000, 0.51)])
         bad = self.cli("record-build", "r1", "go", "--status", "failed", "--tokens", "90000")
         self.assertEqual(bad["status"], "failed")
         self.assertIn("README.md", " ".join(bad["delivery_problems"]))

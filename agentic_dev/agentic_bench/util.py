@@ -179,17 +179,20 @@ _TEST_HINT = re.compile(r"(^|[/_.\-])(tests?|spec|__tests__)([/_.\-]|$)", re.IGN
 
 def count_loc(root: str | Path) -> dict:
     """Count non-blank lines of source files (by extension), skipping vendored /
-    generated directories. Returns {"files", "loc_total", "loc_by_ext", "test_files"}."""
+    generated directories. In a git workspace only tracked files count, so whatever the
+    builder's own .gitignore names (installed dependencies, build outputs) is left out.
+    Returns {"files", "loc_total", "loc_by_ext", "test_files"}."""
     root = Path(root)
+    tracked = set(git(root, "ls-files", "-z").stdout.split("\0")) if (root / ".git").exists() else None
     by_ext: dict[str, int] = {}
     files = test_files = 0
-    skip = IGNORE_ANY_DEPTH | {".claude", "spec_assets"}
+    skip = IGNORE_ANY_DEPTH | {".claude", "spec_assets", "vendor"}
     for dirpath, dirs, names in os.walk(root):
         rel = Path(dirpath).relative_to(root)
         dirs[:] = [d for d in dirs if d not in skip and not (rel == Path(".") and d in IGNORE_TOP_LEVEL)]
         for name in names:
             ext = Path(name).suffix.lower()
-            if ext not in SOURCE_EXTS:
+            if ext not in SOURCE_EXTS or (tracked is not None and (rel / name).as_posix() not in tracked):
                 continue
             path = Path(dirpath) / name
             try:

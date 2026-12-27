@@ -18,6 +18,7 @@ from . import harness as _harness
 from . import report as _report
 from . import scorecard as _scorecard
 from . import compare as _compare
+from . import usage as _usage
 from . import util
 from .config import PROMPTS_DIR, REPO_ROOT, RUBRIC_DIR, get
 from .layout import RunLayout, list_runs, new_run_id
@@ -192,8 +193,9 @@ def record_build(cfg: dict, run_id: str, tech: str, status: str = "completed", t
         "model": model or run_build.get("model"), "model_id": exact, "effort": run_build.get("effort"),
         "workspace": str(ws), "recorded_at": util.now_iso(),
         "delivery_valid": not problems, "delivery_problems": problems,
-        "totals": {"total_tokens": tokens, "tool_calls": tool_uses,
+        "totals": {"context_tokens": tokens, "tool_calls": tool_uses,
                    "wall_clock_s": round(duration_ms / 1000, 1) if duration_ms else None},
+        "usage": _usage.measure(cfg, run_id, tech),
         "artifacts": util.count_loc(ws) if ws.is_dir() else {},
         "extensions": detect_extensions(ws) if ws.is_dir() else {},
     }
@@ -201,7 +203,32 @@ def record_build(cfg: dict, run_id: str, tech: str, status: str = "completed", t
     layout.set_status("build", tech, final)
     _set_model_id(layout, "build", tech, exact)
     return {"technology": tech, "status": final, "model_id": exact, "delivery_valid": not problems,
-            "delivery_problems": problems}
+            "delivery_problems": problems, "usage": build["usage"] or "no transcript found: tokens and cost stay empty"}
+
+
+def remeasure(cfg: dict, run_id: str) -> dict:
+    """Measure usage, cost and lines of code of recorded builds again (after a fix to the
+    helper or to [prices]). A build whose transcript or workspace is gone keeps its old value."""
+    layout = _layout(cfg, run_id)
+    rows = []
+    for tech in layout.tech_ids():
+        build = util.read_json(layout.build_json(tech))
+        if not build:
+            continue
+        old_loc = (build.get("artifacts") or {}).get("loc_total")
+        usage, ws = _usage.measure(cfg, run_id, tech), layout.workspace(tech)
+        if usage:
+            build["usage"] = usage
+        if (ws / ".git").exists():
+            build["artifacts"] = util.count_loc(ws)
+        totals = build.setdefault("totals", {})
+        if "total_tokens" in totals:    # its name before 2026-12-27
+            build["totals"] = {"context_tokens": totals.pop("total_tokens"), **totals}
+        build["remeasured_at"] = util.now_iso()
+        util.write_json(layout.build_json(tech), build)
+        rows.append({"technology": tech, "usage": usage, "loc_before": old_loc,
+                     "loc": (build.get("artifacts") or {}).get("loc_total")})
+    return {"run_id": run_id, "technologies": rows, "next": f"finalize {run_id}"}
 
 
 # ---------------------------------------------------------------------------- QA
@@ -419,7 +446,8 @@ def status(cfg: dict, run_id: str) -> dict:
         h = util.read_json(layout.harness_results(t) / "summary.json") or {}
         acc = h.get("acceptance") or {}
         rows.append({"technology": t, "build": run["build"].get("status", {}).get(t),
-                     "delivery_valid": b.get("delivery_valid"), "tokens": (b.get("totals") or {}).get("total_tokens"),
+                     "delivery_valid": b.get("delivery_valid"), "tokens": (b.get("usage") or {}).get("total"),
+                     "cost_usd": (b.get("usage") or {}).get("cost_usd"),
                      "acceptance": f"{acc.get('passed')}/{acc.get('total')}" if acc.get("total") else None,
                      "qa": run.get("qa", {}).get("status", {}).get(t),
                      "builder_model_id": (run["build"].get("model_ids") or {}).get(t),

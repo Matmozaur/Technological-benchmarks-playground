@@ -15,13 +15,12 @@ def metric(mid, values, unit="", better="higher", group="Builder agent"):
             "values": values, "best": [t for t, v in nums.items() if v == top], "ratio": {}}
 
 
-def write_run(root, run_id, qa, tokens=None, rss=None, created="2026-12-26T10:00:00+00:00"):
+def write_run(root, run_id, qa, cost=None, rss=None, created="2026-12-26T10:00:00+00:00"):
     d = Path(root) / run_id
     d.mkdir(parents=True)
     techs = list(qa)
     ms = [metric("qa_score", qa, "/10"), metric("acceptance_pass_rate", {t: 100.0 for t in techs}, "%")]
-    if tokens:
-        ms.append(metric("tokens", tokens, "tokens", "lower"))
+    ms.append(metric("cost_usd", cost or {t: 1.0 for t in techs}, "$", "lower"))
     if rss:
         ms.append(metric("perf_peak_rss_mb", rss, "MB", "lower", "Performance"))
     run = {"run_id": run_id, "created_at": created, "spec": {"name": "demo", "source": "/home/me/specs/demo"},
@@ -73,10 +72,10 @@ class SiteTest(unittest.TestCase):
                          [("java", 1, 0, 1), ("go", 2, 1.0, 2), ("python", 2, 1.0, 2)])
 
     def test_rank_ratio_and_missing(self):
-        write_run(self.pub, "a", {"go": 9.0, "c": 9.0}, tokens={"go": 100, "c": 400})
-        write_run(self.pub, "b", {"go": 9.0, "c": 9.0}, tokens={"go": 100, "c": 100}, rss={"go": 5.0, "c": None})
+        write_run(self.pub, "a", {"go": 9.0, "c": 9.0}, cost={"go": 100, "c": 400})
+        write_run(self.pub, "b", {"go": 9.0, "c": 9.0}, cost={"go": 100, "c": 100}, rss={"go": 5.0, "c": None})
         runs = build.load_published(self.pub)
-        self.assertEqual([(r["tech"], r["rel"]) for r in build.rank(runs, "tokens")["rows"]], [("go", 1.0), ("c", 2.0)])
+        self.assertEqual([(r["tech"], r["rel"]) for r in build.rank(runs, "cost_usd")["rows"]], [("go", 1.0), ("c", 2.0)])
         self.assertEqual([r["tech"] for r in build.rank(runs, "perf_peak_rss_mb")["rows"]], ["go"])
         self.assertIsNone(build.rank(runs, "nope"))
 

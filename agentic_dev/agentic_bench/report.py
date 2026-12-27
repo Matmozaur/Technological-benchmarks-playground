@@ -17,10 +17,10 @@ CHARTS = [
     ("agent", "Builder agent: cost and size", lambda m: m["group"] == "Builder agent", 2),
     ("performance", "Performance on the shared stress workload", lambda m: m["group"] == "Performance", 2),
 ]
-# chart file -> (heading, x metric, y metric): quality against cost (builder tokens) and time (builder minutes)
+# chart file -> (heading, x metric, y metric): quality against cost (list price) and time (builder minutes)
 SCATTERS = [
-    ("cost_vs_correctness", "Cost against correctness", "tokens", "acceptance_pass_rate"),
-    ("cost_vs_qa", "Cost against QA score", "tokens", "qa_score"),
+    ("cost_vs_correctness", "Cost against correctness", "cost_usd", "acceptance_pass_rate"),
+    ("cost_vs_qa", "Cost against QA score", "cost_usd", "qa_score"),
     ("time_vs_correctness", "Time against correctness", "minutes", "acceptance_pass_rate"),
     ("time_vs_qa", "Time against QA score", "minutes", "qa_score"),
 ]
@@ -81,7 +81,7 @@ def _task(run: dict, spec_md: str | None) -> dict:
 def _tradeoffs_md(results: dict, techs: list[str], labels: dict[str, str]) -> list[str]:
     """Quality against cost and time, one row per technology (the scatters as a table)."""
     by_id = {m["id"]: m for m in results["metrics"]}
-    cols = [i for i in ("acceptance_pass_rate", "qa_score", "tokens", "minutes") if i in by_id]
+    cols = [i for i in ("acceptance_pass_rate", "qa_score", "cost_usd", "tokens", "minutes") if i in by_id]
     if not cols:
         return []
     out = ["| Technology | " + " | ".join(by_id[i]["name"] for i in cols) + " |",

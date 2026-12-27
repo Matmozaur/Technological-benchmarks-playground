@@ -15,7 +15,7 @@ result is a **report of every metric side by side**:
 | Correctness | delivery contract met, clean rebuild, own tests pass, shared acceptance pass rate | helper |
 | Acceptance tests by tag | pass rate per test tag (functional, edge case, invalid input, …) | helper |
 | QA evaluation | QA score (weighted mean of the four); correctness, robustness, performance, design (0-10 each); issues by severity | QA evaluator (score: helper) |
-| Builder agent | tokens, tool calls, time, lines of code, tooling it added | helper |
+| Builder agent | cost, tokens, tool calls, time, lines of code, tooling it added | helper |
 | Performance | program size (MB on disk after the clean rebuild), then every metric of the spec's stress workload (time, memory, throughput, fixed-rate latency, …) | helper |
 
 Each metric is compared on its own: the best value is marked, and costs and
@@ -38,7 +38,8 @@ only judge what needs judgement, and they cite evidence.
 
 The Claude Code session orchestrates (skills `bench-run`, `bench-qa`); it passes each
 `agent_prompt` verbatim and records usage exactly as the completion notices report it
-(`total_tokens`, `tool_uses`, `duration_ms`). It never builds, fixes or grades anything itself.
+(`total_tokens`, `tool_uses`, `duration_ms`). `total_tokens` is only the final context size;
+the tokens and cost in the report come from the builder's transcript (§5). It never builds, fixes or grades anything itself.
 
 **Models.** Defaults: builders `sonnet`, evaluators `opus`, both at effort `medium`
 (`build.*` / `qa.*` in `config.toml`; `--model`, `--effort` on `init` and `qa-prepare`).
@@ -123,7 +124,9 @@ statuses (`build.status`, `qa.status`) and the reported exact model IDs
 {"technology": "go", "status": "succeeded | failed | budget_exceeded", "agent_status": "completed",
  "model": "sonnet", "model_id": "claude-sonnet-5-6", "effort": "medium",
  "delivery_valid": true, "delivery_problems": [],
- "totals": {"total_tokens": 412000, "tool_calls": 160, "wall_clock_s": 1830.0},
+ "totals": {"context_tokens": 92000, "tool_calls": 160, "wall_clock_s": 1830.0},
+ "usage": {"requests": 21, "helpers": 0, "input": 44, "cache_write": 104936, "cache_read": 1467512,
+           "output": 55274, "total": 1627766, "cost_usd": 1.9238},
  "artifacts": {"files": 14, "loc_total": 1210, "loc_by_ext": {".go": 1100}, "test_files": 3},
  "extensions": {"skills": [], "agents": [], "logged": true}}
 ```
@@ -134,7 +137,16 @@ statuses (`build.status`, `qa.status`) and the reported exact model IDs
 and one rendered `BRIEF.md` (from `prompts/builder.md`) per technology, and returns
 `agent_prompt` = `WORKSPACE: …\nBRIEF: …`. `record-build` checks the delivery, commits
 the workspace, stores usage, LOC and self-added tooling (`.claude/skills`, `.claude/agents`,
-`EXTENSIONS.md`) in `build.json`.
+`EXTENSIONS.md`) in `build.json`. Lines of code count only files git tracks, without `vendor/`.
+
+**Usage** (`usage.py`). Claude Code writes one transcript per subagent
+(`<transcripts_dir>/*/<session>/subagents/agent-<id>.jsonl` and `.meta.json`). The
+builder's is the `bench-builder` whose prompt names this run's workspace (latest start,
+most complete copy). Its tokens are summed over every request, each counted once, plus
+those of the subagents it started. `cost_usd` applies `[prices]` in `config.toml` per
+request; it is `null` if a model has no price. Without a transcript `usage` is `null`, the
+metrics stay empty and `finalize` warns; the context size is never used instead.
+`remeasure` repeats usage and LOC for recorded builds.
 
 ### 5.1 Delivery contract
 
@@ -276,8 +288,8 @@ Anchors: `rubric/RUBRIC.md`.
 and the valid scorecards into a flat list of metrics (§1 lists them). Each metric:
 
 ```json
-{"id": "tokens", "name": "Builder tokens", "group": "Builder agent", "unit": "tokens",
- "better": "lower", "values": {"go": 412000, "rust": 690000, "python": null},
+{"id": "cost_usd", "name": "Builder cost", "group": "Builder agent", "unit": "$",
+ "better": "lower", "values": {"go": 0.72, "rust": 1.2, "python": null},
  "best": ["go"], "ratio": {"go": 1.0, "rust": 1.67}, "detail": {}, "description": ""}
 ```
 
@@ -315,13 +327,13 @@ and the valid scorecards into a flat list of metrics (§1 lists them). Each metr
   `×N` = times worse than the best, each metric's description under its name) and
   each evaluator's summary, scores and issues.
 * `report.md`: the same tables, with the charts as images from `charts/`, plus a
-  "Quality against cost and time" table (pass rate, QA score, tokens, time per technology)
+  "Quality against cost and time" table (pass rate, QA score, cost, tokens, time per technology)
   and a "What the metrics mean" list (every metric's description, by group).
 * `charts/*.svg`: stdlib SVG, light and dark mode, hover tooltips.
   * `correctness`: pass rate overall and per tag.
   * `qa`: QA score, the four QA scores and issue counts.
-  * `agent`: tokens, tool calls, time, lines of code.
-  * scatters of quality against cost (builder tokens) and time (builder minutes,
+  * `agent`: cost, tokens, tool calls, time, lines of code.
+  * scatters of quality against cost (`cost_usd`) and time (builder minutes,
     `wall_clock_s`): `cost_vs_correctness` and `time_vs_correctness` (acceptance
     pass rate), `cost_vs_qa` and `time_vs_qa` (QA score).
   * `performance`: one panel per stress metric.
@@ -338,6 +350,7 @@ python3 -m agentic_bench record-build <run_id> <tech> [--status S] [--tokens N -
 python3 -m agentic_bench qa-prepare <run_id> [--model M] [--effort E] [--tech <tech>...] [--refresh-harness]
 python3 -m agentic_bench qa-harness <run_id> [--tech <tech>...]      # open interface only (§7.1)
 python3 -m agentic_bench qa-record <run_id> <tech> [--status S] [--tokens N --tool-uses N --duration-ms N] [--model-id ID]
+python3 -m agentic_bench remeasure <run_id>
 python3 -m agentic_bench finalize <run_id>
 python3 -m agentic_bench status <run_id> | list | doctor
 ```
