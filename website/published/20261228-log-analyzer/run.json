@@ -1,0 +1,164 @@
+{
+  "schema_version": "2.0",
+  "run_id": "20261228-104745-log-analyzer",
+  "created_at": "2026-12-28T09:47:46+00:00",
+  "spec": {
+    "name": "log-analyzer",
+    "kind": "cli",
+    "requirements": [
+      {
+        "id": "FR-1",
+        "priority": "MUST",
+        "text": "Reads one or more log files as one input, or a log piped in on standard input."
+      },
+      {
+        "id": "FR-2",
+        "priority": "MUST",
+        "text": "A broken line never stops it: it is skipped and counted."
+      },
+      {
+        "id": "FR-3",
+        "priority": "MUST",
+        "text": "A summary: how many requests and broken lines, distinct client IPs, bytes sent, requests per status class (2xx, 4xx, …) and the 50th, 90th and 99th percentile of the duration."
+      },
+      {
+        "id": "FR-4",
+        "priority": "MUST",
+        "text": "The most frequent paths, client IPs or statuses, as many as asked for."
+      },
+      {
+        "id": "FR-5",
+        "priority": "SHOULD",
+        "text": "Scripts can get the same results in JSON."
+      },
+      {
+        "id": "IR-1",
+        "priority": "MUST",
+        "text": "Wrong usage or a file it can't read gives a clear message and an exit code a script can check, never a crash or half a report."
+      },
+      {
+        "id": "NFR-1",
+        "priority": "SHOULD",
+        "text": "A million lines take seconds, not minutes, and memory doesn't grow with the size of the file."
+      }
+    ],
+    "hidden_requirements": [
+      {
+        "id": "HR-1",
+        "priority": "MUST",
+        "text": "A line counts as a request only if it has the shown form throughout: a real UTC moment written like the example, a status from 100 to 599, and whole, non-negative numbers for bytes and duration. Anything else is a broken line. [the example line; FR-2 \"broken\"]"
+      },
+      {
+        "id": "HR-2",
+        "priority": "MUST",
+        "text": "Logs with Windows line endings, empty lines or no newline after the last line are read correctly: an empty line is neither a request nor broken. [FR-1: real log files]"
+      },
+      {
+        "id": "HR-3",
+        "priority": "MUST",
+        "text": "Paths and IPs are counted exactly as written: a query string is part of the path, and `/a` and `/A` are different paths. [FR-4: \"the most frequent paths\"]"
+      },
+      {
+        "id": "HR-4",
+        "priority": "MUST",
+        "text": "Totals and durations too large for 32 bits stay exact. [FR-3 \"bytes sent\"; \"the files get big\"]"
+      },
+      {
+        "id": "HR-5",
+        "priority": "MUST",
+        "text": "An empty log, or one with only broken lines, gives a summary with zero requests, not an error. [FR-2, FR-3]"
+      }
+    ]
+  },
+  "technologies": [
+    {
+      "id": "python",
+      "label": "Python 3.14",
+      "has_profile": true
+    },
+    {
+      "id": "go",
+      "label": "Go 1.27",
+      "has_profile": true
+    },
+    {
+      "id": "rust",
+      "label": "Rust (stable)",
+      "has_profile": true
+    },
+    {
+      "id": "csharp",
+      "label": "C# (.NET 10)",
+      "has_profile": true
+    },
+    {
+      "id": "java",
+      "label": "Java 25",
+      "has_profile": true
+    },
+    {
+      "id": "php",
+      "label": "PHP 8.5",
+      "has_profile": true
+    },
+    {
+      "id": "javascript",
+      "label": "JavaScript (Node.js 26)",
+      "has_profile": true
+    },
+    {
+      "id": "c",
+      "label": "C17 (GCC 13, CMake)",
+      "has_profile": true
+    }
+  ],
+  "build": {
+    "model": "sonnet",
+    "effort": "medium",
+    "status": {
+      "python": "succeeded",
+      "go": "succeeded",
+      "rust": "succeeded",
+      "csharp": "succeeded",
+      "java": "succeeded",
+      "php": "succeeded",
+      "javascript": "succeeded",
+      "c": "succeeded"
+    },
+    "model_ids": {
+      "python": "claude-sonnet-5-6",
+      "go": "claude-sonnet-5-6",
+      "rust": "claude-sonnet-5-6",
+      "csharp": "claude-sonnet-5-6",
+      "java": "claude-sonnet-5-6",
+      "php": "claude-sonnet-5-6",
+      "javascript": "claude-sonnet-5-6",
+      "c": "claude-sonnet-5-6"
+    }
+  },
+  "qa": {
+    "model": "opus",
+    "effort": "medium",
+    "started_at": "2026-12-28T10:12:59+00:00",
+    "model_ids": {
+      "python": "claude-opus-5-5",
+      "go": "claude-opus-5-5",
+      "rust": "claude-opus-5-5",
+      "csharp": "claude-opus-5-5",
+      "java": "claude-opus-5-5",
+      "php": "claude-opus-5-6",
+      "javascript": "claude-opus-5-6",
+      "c": "claude-opus-5-6"
+    },
+    "status": {
+      "python": "succeeded",
+      "go": "succeeded",
+      "rust": "succeeded",
+      "csharp": "succeeded",
+      "java": "succeeded",
+      "php": "succeeded",
+      "javascript": "succeeded",
+      "c": "succeeded"
+    }
+  }
+}

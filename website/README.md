@@ -10,17 +10,20 @@ covering agentic_dev only:
   of those scores, which is not shown), and one card per task with a few highlights.
 * **Task dashboard** (`tasks/<spec>/`): all published runs of that task combined by
   median, every measure ranked on its own as bars, best first, and links to the runs.
-* **Run page** (`runs/<run_id>/`): the run's own report.
+* **Run page** (`runs/<date>-<task>/`): the run's own report.
 
 **`published/` decides what is on the site.** One directory per run, nothing else is read.
 
 ```bash
 cd website
-make add RUN=20261226-223747-meeting-rooms   # copy a finalized run into published/
+make add RUN=20261226-223747-meeting-rooms   # copy a finalized run into published/20261226-meeting-rooms/
 make serve                                   # preview on http://localhost:8000
 git add published && git commit && git push  # the site is built from main on GitHub
 make deploy                                  # test, then start the deployment
 ```
+
+A directory is named after the run id without its time of day; a second run of a task on
+the same day gets `-2`. `run.json` keeps the full run id.
 
 To take a run off the site, delete its directory in `published/`, commit, push and deploy
 again (it stays in the history of `main`).
@@ -30,7 +33,7 @@ version, it asks you to regenerate it with `python3 -m agentic_bench finalize <r
 
 ## What gets published
 
-| File in `published/<run_id>/` | Use |
+| File in `published/<date>-<task>/` | Use |
 | --- | --- |
 | `report.html` | The run page, as it is, plus links back to the main page and the task dashboard |
 | `results.json` | Values for the summary and the task dashboards |

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Static website of the published agentic_dev runs (stdlib only, no model calls).
 
-    build.py add <run_id>   copy a finalized run from agentic_dev/runs/ into published/
+    build.py add <run_id>   copy a finalized run from agentic_dev/runs/ into published/<date>-<task>/
     build.py build          published/ -> _site/
     build.py deploy         have GitHub build and publish the site from main
 
@@ -33,6 +33,7 @@ WORKFLOW = "website.yml"
 SOURCES = ("website", "agentic_dev/agentic_bench", "agentic_dev/rubric", ".github/workflows")    # what the site is built from
 FILES = ("run.json", "results.json", "report.html")
 RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+RUN_TIME = re.compile(r"^(\d{8})-\d{6}(?=-)")    # the time of day in a run id
 PRIVATE_PATH = re.compile(r"/home/|/Users/|/mnt/[a-z]/|[A-Z]:\\Users")
 TITLES = {"qa_score": "QA score", "acceptance_pass_rate": "Acceptance tests passed",
           "cost_usd": "Builder cost", "minutes": "Builder time",
@@ -388,11 +389,25 @@ def build(published: Path = PUBLISHED, site: Path = SITE) -> list[dict]:
     return runs
 
 
+def published_dir(run_id: str, published: Path) -> Path:
+    """published/<date>-<task>, the run id without its time of day. A second run of a task on
+    one day gets -2, the next -3; a run that is already there keeps its directory."""
+    base = RUN_TIME.sub(r"\1", run_id)
+    dest, n = published / base, 1
+    while dest.exists():
+        stored = dest / "run.json"
+        if stored.is_file() and json.loads(stored.read_text(encoding="utf-8")).get("run_id") == run_id:
+            break
+        n += 1
+        dest = published / f"{base}-{n}"
+    return dest
+
+
 def add(run_id: str, source: Path = RUNS, published: Path = PUBLISHED) -> Path:
     if not RUN_ID.fullmatch(run_id):
         raise SiteError(f"{run_id}: not a valid run id")
     r = load_run(source / run_id)
-    dest = published / run_id
+    dest = published_dir(run_id, published)
     dest.mkdir(parents=True, exist_ok=True)
     run = r["run"]
     run["spec"].pop("source", None)    # a path on the local machine

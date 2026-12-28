@@ -1,0 +1,204 @@
+{
+  "schema_version": "2.0",
+  "run_id": "20261228-150653-team-chess",
+  "created_at": "2026-12-28T14:06:53+00:00",
+  "spec": {
+    "name": "team-chess",
+    "kind": "http",
+    "requirements": [
+      {
+        "id": "FR-1",
+        "priority": "MUST",
+        "text": "Open a game and let eight people each take a free seat of their choice, player 1 to 8. Play begins when all eight are taken."
+      },
+      {
+        "id": "FR-2",
+        "priority": "MUST",
+        "text": "Anyone who knows a game can see it: every piece with its kind, square and the player it belongs to now, whose turn it is, who is out, and which team has won."
+      },
+      {
+        "id": "FR-3",
+        "priority": "MUST",
+        "text": "The player whose turn it is makes a move. Anything the rules don't allow is refused and changes nothing."
+      },
+      {
+        "id": "FR-4",
+        "priority": "MUST",
+        "text": "The apps can get all legal moves of the player whose turn it is."
+      },
+      {
+        "id": "FR-5",
+        "priority": "MUST",
+        "text": "Players and teams go out, and the game ends, exactly as described in *Going out*."
+      },
+      {
+        "id": "FR-6",
+        "priority": "MUST",
+        "text": "Only the person who took a seat can move for it."
+      },
+      {
+        "id": "FR-7",
+        "priority": "SHOULD",
+        "text": "An app that lost its connection can get the moves it missed, in the order they were played."
+      },
+      {
+        "id": "FR-8",
+        "priority": "MUST",
+        "text": "Once we have confirmed something to a client, it stays that way, even if the server is killed a moment later."
+      },
+      {
+        "id": "IR-1",
+        "priority": "MUST",
+        "text": "When something is refused, a program can tell why. No request takes the server down."
+      },
+      {
+        "id": "NFR-1",
+        "priority": "SHOULD",
+        "text": "With 1,000 games in progress, 300 moves and 600 looks at a game per second are answered without noticeable delay, and the server is back within seconds after a restart."
+      }
+    ],
+    "hidden_requirements": [
+      {
+        "id": "HR-1",
+        "priority": "MUST",
+        "text": "The corners exist for nobody: no piece lands there, and a rook, bishop or queen stops there, also on the diagonal from `c1` over the missing `b2` to `a3`. [Board: \"not part of the board\"; Moves: \"as in ordinary chess\"]"
+      },
+      {
+        "id": "HR-2",
+        "priority": "MUST",
+        "text": "A move that leaves or puts the own king under attack is legal, and is listed as legal. [Moves: \"no check\"]"
+      },
+      {
+        "id": "HR-3",
+        "priority": "MUST",
+        "text": "A pawn that captured its way into a side strip becomes a queen where the corner begins (South: row 18 in columns a, b, s and t), and one in the middle only on the last row, not a row earlier. [Moves: \"no square in front of it\"]"
+      },
+      {
+        "id": "HR-4",
+        "priority": "MUST",
+        "text": "When the captured king belongs to the player who would be next, the turn goes to the one after. The remaining rounds simply have fewer turns; the teammate does not get the lost one. [Turns; Going out: \"only one turn per round\"]"
+      },
+      {
+        "id": "HR-5",
+        "priority": "MUST",
+        "text": "A teammate's pieces can't be moved while the teammate is still in. [Going out: they belong to the teammate only \"now\"; FR-3]"
+      },
+      {
+        "id": "HR-6",
+        "priority": "MUST",
+        "text": "Once a team has won, nobody can move any more, and the final position, the winner and the moves can still be looked up. [Going out: \"the game is over\"; FR-2, FR-7]"
+      },
+      {
+        "id": "HR-7",
+        "priority": "MUST",
+        "text": "Of several requests at once for one seat only one gets it, and a move sent several times at once is played once. [many clients, bad connections; FR-1, FR-3]"
+      },
+      {
+        "id": "HR-8",
+        "priority": "MUST",
+        "text": "What proves that a seat is mine is never shown to others, and is worth nothing for another seat or another game. [FR-2 \"anyone\" can see a game; FR-6; \"people who try to cheat\"]"
+      },
+      {
+        "id": "HR-9",
+        "priority": "MUST",
+        "text": "After a crash everything is back: seats and the right to play them, the position, the turn, who is out and the moves. [FR-8: \"something\", not only moves]"
+      },
+      {
+        "id": "HR-10",
+        "priority": "MUST",
+        "text": "Bad input (squares off the board, wrong types, broken JSON) is refused as the client's mistake, never a server error, and leaves the game as it was. [FR-3, IR-1]"
+      }
+    ]
+  },
+  "technologies": [
+    {
+      "id": "python",
+      "label": "Python 3.14",
+      "has_profile": true
+    },
+    {
+      "id": "go",
+      "label": "Go 1.27",
+      "has_profile": true
+    },
+    {
+      "id": "rust",
+      "label": "Rust (stable)",
+      "has_profile": true
+    },
+    {
+      "id": "csharp",
+      "label": "C# (.NET 10)",
+      "has_profile": true
+    },
+    {
+      "id": "java",
+      "label": "Java 25",
+      "has_profile": true
+    },
+    {
+      "id": "php",
+      "label": "PHP 8.5",
+      "has_profile": true
+    },
+    {
+      "id": "javascript",
+      "label": "JavaScript (Node.js 26)",
+      "has_profile": true
+    },
+    {
+      "id": "c",
+      "label": "C17 (GCC 13, CMake)",
+      "has_profile": true
+    }
+  ],
+  "build": {
+    "model": "sonnet",
+    "effort": "medium",
+    "status": {
+      "python": "succeeded",
+      "go": "succeeded",
+      "rust": "succeeded",
+      "csharp": "succeeded",
+      "java": "succeeded",
+      "php": "succeeded",
+      "javascript": "succeeded",
+      "c": "succeeded"
+    },
+    "model_ids": {
+      "python": "claude-sonnet-5-6",
+      "go": "claude-sonnet-5-6",
+      "rust": "claude-sonnet-5-6",
+      "csharp": "claude-sonnet-5-6",
+      "java": "claude-sonnet-5-6",
+      "php": "claude-sonnet-5-6",
+      "javascript": "claude-sonnet-5-6",
+      "c": "claude-sonnet-5-6"
+    }
+  },
+  "qa": {
+    "model": "opus",
+    "effort": "medium",
+    "started_at": "2026-12-28T14:30:26+00:00",
+    "model_ids": {
+      "python": "claude-opus-5-6",
+      "go": "claude-opus-5-6",
+      "rust": "claude-opus-5-6",
+      "csharp": "claude-opus-5-6",
+      "java": "claude-opus-5-6",
+      "php": "claude-opus-5-6",
+      "javascript": "claude-opus-5-6",
+      "c": "claude-opus-5-6"
+    },
+    "status": {
+      "python": "succeeded",
+      "go": "succeeded",
+      "rust": "succeeded",
+      "csharp": "succeeded",
+      "java": "succeeded",
+      "php": "succeeded",
+      "javascript": "succeeded",
+      "c": "succeeded"
+    }
+  }
+}

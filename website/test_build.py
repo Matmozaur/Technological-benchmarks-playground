@@ -114,6 +114,16 @@ class SiteTest(unittest.TestCase):
         with self.assertRaises(build.SiteError):
             build.add("../r1", src, self.pub)
 
+    def test_published_names_leave_out_the_time(self):
+        src = self.tmp / "runs"
+        for run_id in ("20261226-101500-demo", "20261226-180000-demo"):
+            write_run(src, run_id, {"go": 9.0})
+        add = lambda run_id: build.add(run_id, src, self.pub).name  # noqa: E731
+        self.assertEqual(add("20261226-101500-demo"), "20261226-demo")
+        self.assertEqual(add("20261226-180000-demo"), "20261226-demo-2")     # same day, same task
+        self.assertEqual(add("20261226-101500-demo"), "20261226-demo")       # added again: same place
+        self.assertEqual(add("20261226-180000-demo"), "20261226-demo-2")
+
     def test_short_names(self):
         for label, name in {"C# (.NET 10)": "C#", "C++20 (GCC/Clang, CMake)": "C++", "Python 3.12": "Python",
                             "C17 (GCC 13, CMake)": "C", "Rust (stable)": "Rust", "zig": "zig"}.items():
