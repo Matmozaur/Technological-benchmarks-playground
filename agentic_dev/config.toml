@@ -15,8 +15,8 @@ repeats = 1                # runs per /bench-run (repeat=N); 3 or more show the 
 [qa]
 model = "opus"             # default QA model, ideally different from the builder model
 effort = "medium"          # reasoning effort of the evaluators: low | medium | high | xhigh | max
-max_parallel = 1           # evaluators grading at once; more is faster, but their stress tests then disturb each other
-adapter_max_parallel = 3   # evaluators writing an adapter at once (open interface; nothing is timed in that turn)
+max_parallel = 4           # evaluators grading at once; their own stress tests share the machine (1 = undisturbed)
+adapter_max_parallel = 4   # evaluators writing an adapter at once (open interface; nothing is timed in that turn)
 
 [harness]                  # the clean rebuild and the shared suites (no model)
 build_timeout_minutes = 20

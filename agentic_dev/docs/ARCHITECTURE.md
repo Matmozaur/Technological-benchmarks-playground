@@ -30,7 +30,7 @@ only judge what needs judgement, and they cite evidence.
 ```
 /bench-run <spec> <tech>...                 /bench-qa <run_id> [model=... effort=...]
   init ─► bench-builder × N (parallel)         qa-prepare  (clean rebuild + shared suites, per tech, sequential)
-       └► record-build (per builder)              └► bench-qa-evaluator × N (one at a time)
+       └► record-build (per builder)              └► bench-qa-evaluator × N (4 at a time)
        └► status                                       └► qa-record (one repair round if the card is invalid)
                                                   └► finalize ─► results.json + report.md/.html + charts
 ```
@@ -262,8 +262,10 @@ runtime) are not counted, so it is the size of what the delivery itself ships.
  "perf": {..., "metrics": 5, "metrics_missing": 0}}
 ```
 
-Evaluators grade one at a time (`qa.max_parallel = 1`), so that nothing disturbs their own
-stress tests. Only the untimed adapter turn (§7.1) runs in parallel (`qa.adapter_max_parallel`).
+Up to four evaluators grade at once (`qa.max_parallel = 4`). Their own stress tests share the
+machine, so timings they take themselves include contention; set it to 1 for undisturbed ones.
+The shared harness, which produces the reported performance metrics, still measures one build at
+a time with no evaluator running.
 
 It then seeds the evaluator's directory and renders `BRIEF.md` from `prompts/qa.md`.
 The evaluator triages the harness failures, attacks the program (bench-qa-testing),

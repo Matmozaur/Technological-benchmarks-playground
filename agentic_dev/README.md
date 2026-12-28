@@ -119,7 +119,7 @@ session. Try the tiny spec first:
   builders (at most `build.max_parallel` at once) and records each one's tokens,
   tool uses and duration as it finishes. `repeat=3` does it all three times, for three times the money.
 * `/bench-qa <run_id> [model=…] [effort=…] [tech …]` prepares and starts the evaluators (at
-  most `qa.max_parallel`, by default one at a time so that they don't disturb each other's stress tests), records their scorecards (one repair round if a card is
+  most `qa.max_parallel` at once, by default 4; their own stress tests then share the machine, while the shared harness still measures one build at a time), records their scorecards (one repair round if a card is
   invalid), then writes the report.
 * `/bench-full <spec> [<tech>...] [model=…] [effort=…] [qa_model=…] [qa_effort=…] [repeat=N]` runs both, one after the
   other, and then explains the report. It confirms once. Without technologies it takes those of the newest run;

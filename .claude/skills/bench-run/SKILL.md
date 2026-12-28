@@ -29,7 +29,9 @@ an `error` key means stop and report it.
    `subagent_type: bench-builder`, `model: <builder_model>`, `effort: <builder_effort>`,
    `description: build <tech>`,
    `run_in_background: true`, and `prompt:` its `agent_prompt` **verbatim**.
-   At most `max_parallel` at once; start the next when one finishes. Don't poll,
+   At most `max_parallel` at once. The moment a builder's result reaches you (its hand-back
+   message or its completion notice, whichever comes first), start the next in that same turn:
+   never wait for usage numbers or for the user to ask. Don't poll,
    message or inspect builders while they work.
 4. **Record each one** when its completion notice arrives, with the notice's numbers
    and the exact model ID from the `MODEL_ID: <id>` line at the end of the builder's

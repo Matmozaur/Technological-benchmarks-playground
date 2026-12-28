@@ -28,15 +28,14 @@ from `agentic_dev/` and print JSON; an `error` key means stop and report it.
    `subagent_type: bench-qa-evaluator`, `model: <qa_model>`, `effort: <qa_effort>`,
    `description: qa <tech>`,
    `run_in_background: true`, and `prompt:` its `agent_prompt` **verbatim**.
-   At most `max_parallel` at once (by default one, so that nothing disturbs its stress
-   tests), except `needs_adapter` technologies: their first turn times nothing, so up to
-   `adapter_max_parallel`.
+   Keep `max_parallel` of them running at once (`adapter_max_parallel` for the first turn of
+   `needs_adapter` technologies). **Refill a slot at once**, as under "Keep the queue moving".
 3a. **Only for `needs_adapter` technologies.** Their evaluator works in two turns; the
    first ends with `ADAPTER READY` (don't record it). Wait until **all** of them have
    answered and no evaluator is running, so that nothing competes with the measurements. Then run
    `python3 -m agentic_bench qa-harness <run_id> [--tech <tech>...]` (minutes per build; use a
    long timeout or the background) and send each technology's `message` verbatim to the same
-   evaluator (SendMessage), at most `max_parallel` at once: wait for one to finish before the next. `ok: false` means its adapter is missing or broken: after its next
+   evaluator (SendMessage), keeping `max_parallel` of them running at once. `ok: false` means its adapter is missing or broken: after its next
    `ADAPTER READY`, repeat `qa-harness` with `--tech` for it, once, then move on.
    Go to step 4 when an evaluator finishes its second turn.
 4. **Record each one** when it finishes, with the exact model ID from the
@@ -45,6 +44,12 @@ from `agentic_dev/` and print JSON; an `error` key means stop and report it.
    `python3 -m agentic_bench qa-record <run_id> <tech> --tokens <total_tokens> --tool-uses <tool_uses> --duration-ms <duration_ms> --model-id <id>`
    If `ok` is false, send its `repair_message` verbatim to the same evaluator
    (SendMessage), wait, and run `qa-record` once more. Then move on either way.
+**Keep the queue moving.** The moment an evaluator's result reaches you (its hand-back
+message or its completion notice, whichever comes first), start or message the next one in
+that same turn, before you reply to anyone. Never wait for usage numbers or for the user to
+ask: run `qa-record` when the notice with the numbers arrives, and don't let that hold up
+the queue.
+
 5. **Report:** `python3 -m agentic_bench finalize <run_id>`. It writes
    `results.json`, `report.md`, `report.html` (charts) and `charts/*.svg`. Show the
    path of `report.html` and a few headline comparisons from `best_per_metric`;

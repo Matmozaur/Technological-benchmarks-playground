@@ -348,8 +348,8 @@ def qa_prepare(cfg: dict, run_id: str, model: str | None = None, only: list[str]
                     "needs_adapter": pending,
                     "acceptance": None if pending else f"{acc.get('passed', 0)}/{acc.get('total', 0)}",
                     "agent_prompt": agent_prompt(qa, brief)})
-    return {"run_id": run_id, "qa_model": model, "qa_effort": effort, "max_parallel": int(get(cfg, "qa.max_parallel", 1)),
-            "adapter_max_parallel": int(get(cfg, "qa.adapter_max_parallel", 3)),
+    return {"run_id": run_id, "qa_model": model, "qa_effort": effort, "max_parallel": int(get(cfg, "qa.max_parallel", 4)),
+            "adapter_max_parallel": int(get(cfg, "qa.adapter_max_parallel", 4)),
             "warnings": warnings, "technologies": out}
 
 
@@ -387,7 +387,7 @@ def qa_harness(cfg: dict, run_id: str, only: list[str] | None = None, refresh: b
         out.append({"id": tech, "ok": True, "acceptance": f"{acc.get('passed', 0)}/{acc.get('total', 0)}",
                     "message": "The official results are in harness_results/:\n"
                                f"{_harness.summary_text(summary)}\nThis is turn 2: grade the build as your brief says."})
-    return {"run_id": run_id, "max_parallel": int(get(cfg, "qa.max_parallel", 1)), "technologies": out}
+    return {"run_id": run_id, "max_parallel": int(get(cfg, "qa.max_parallel", 4)), "technologies": out}
 
 
 def _adapter_problem(path: Path) -> str | None:
