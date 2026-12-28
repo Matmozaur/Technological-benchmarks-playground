@@ -117,6 +117,7 @@ class GuardTest(unittest.TestCase):
             ("WebFetch", {"url": "https://raw.githubusercontent.com/Matmozaur/Technological-benchmarks-playground/main/x"}),
             ("Bash", {"command": "git clone https://github.com/matmozaur/technological-benchmarks-playground /tmp/x"}),
             ("Skill", {"skill": "bench-qa-testing"}), ("Skill", {"skill": "bench-results"}),
+            ("Skill", {"skill": "bench-full"}),
             ("Read", {"file_path": f"{home}/subagents/agent-1.jsonl"}), ("Bash", {"command": "ls ~/.claude/projects"}),
             ("Read", {"file_path": self.p(".claude/skills/bench-qa-testing/SKILL.md")}),
         ]

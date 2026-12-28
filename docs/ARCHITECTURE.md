@@ -140,7 +140,8 @@ sequenceDiagram
 
 - **Two flows, two subagents.** `/bench-run` builds the same spec once per technology
   in parallel; `/bench-qa` grades every build, usually on a different model. Skills:
-  [bench-run](../.claude/skills/bench-run/), [bench-qa](../.claude/skills/bench-qa/).
+  [bench-run](../.claude/skills/bench-run/), [bench-qa](../.claude/skills/bench-qa/);
+  [bench-full](../.claude/skills/bench-full/) chains both and explains the report.
 - **The session only orchestrates**: it passes each `agent_prompt` verbatim and records
   usage as reported. It never builds, fixes or grades.
 - **Builders** get only `SPEC.md` and a brief, plus preloaded toolkits
@@ -195,7 +196,7 @@ flowchart TB
   best-effort barrier, not a security boundary.
 - **[benchmark-fairness-reviewer](../.claude/agents/benchmark-fairness-reviewer.md)**
   is a read-only second opinion after changing a language, task or build flag.
-- **Cost guard:** `/bench-run` and `/bench-qa` spend real money and run only on request;
+- **Cost guard:** `/bench-run`, `/bench-qa` and `/bench-full` spend real money and run only on request;
   `make test` in `agentic_dev/` simulates the subagents for free.
 
 ## 5. Reading results

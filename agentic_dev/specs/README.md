@@ -19,6 +19,7 @@ need a spec skip when it is absent.
 | [`smoke-wordfreq`](smoke-wordfreq/SPEC.md) | 9 | tiny and cheap: checks the pipeline end to end |
 | [`log-analyzer`](log-analyzer/SPEC.md) | 7 + 5 implied | a short ticket for a CLI: the builder designs the command line and output (QA writes an adapter); broken lines, aggregation, percentiles, JSON, errors a script can check, 1M lines with bounded memory |
 | [`meeting-rooms`](meeting-rooms/SPEC.md) | 8 + 14 implied | a vague ticket: the builder designs the API and works out the implied rules (hidden, `harness/HIDDEN.md`); crash-safe persistence, a slow, rate-limited, flaky upstream, safe retries, concurrency, restart time |
+| [`team-chess`](team-chess/SPEC.md) | 10 + 10 implied | chess for eight players in teams of two on a 384-square cross: exact game rules, open API; legal-move generation, players and teams going out, seats nobody else can play, crash-safe games, 1,000 games at once |
 
 ## Layout
 

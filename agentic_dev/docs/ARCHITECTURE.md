@@ -35,6 +35,9 @@ only judge what needs judgement, and they cite evidence.
                                                   └► finalize ─► results.json + report.md/.html + charts
 ```
 
+`/bench-full <spec> <tech>...` (skill `bench-full`) runs both flows back to back and then explains
+the report. It only chains the two skills, so a run made with it is the same as one made in two steps.
+
 The Claude Code session orchestrates (skills `bench-run`, `bench-qa`); it passes each
 `agent_prompt` verbatim and records usage exactly as the completion notices report it
 (`total_tokens`, `tool_uses`, `duration_ms`). `total_tokens` is only the final context size;
@@ -73,7 +76,7 @@ harness/       # QA only: shared black-box acceptance suite + stress workload (�
 Requirement lines: `- **FR-1** (MUST) ...`, ids `FR-*`, `NFR-*`, `IR-*` (interface),
 priority `MUST | SHOULD | MAY`; `## Interface` has a `- **kind**: \`cli\`` (or `http`) line. `spec.py` parses them; `bench-new-spec/scripts/lint_spec.py`
 checks a spec. Specs shipped: `smoke-wordfreq` (tiny, for a cheap first run) and
-`log-analyzer` (the main benchmark).
+`log-analyzer` (the main benchmark), `meeting-rooms` and `team-chess` (HTTP backends).
 
 ### 3.2 Technologies — `technologies/<id>.toml`
 
@@ -209,7 +212,7 @@ client is not the limit. Readiness is polled every 5 ms, the resolution of start
 * `adapter_template.py`: the builder designs the interface. The suites then call every build
   through an adapter that its evaluator writes (`qa/<tech>/adapter.py`, or `$HARNESS_ADAPTER`).
   It only translates; what the API cannot do stays `Unsupported` and fails. API design is half of
-  the design criterion (`RUBRIC.md`). Flow: §7.1. `meeting-rooms` uses both.
+  the design criterion (`RUBRIC.md`). Flow: §7.1. `log-analyzer`, `meeting-rooms` and `team-chess` use both.
 
 ### 6.1 `harness_lib`
 

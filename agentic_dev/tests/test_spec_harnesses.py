@@ -344,5 +344,115 @@ class MeetingRoomsHarnessTest(unittest.TestCase):
         self.assertIn("NFR-1", doc["notes"])
 
 
+TC_HARNESS = ROOT / "specs" / "team-chess" / "harness"
+TC_ADAPTER = ROOT / "tests" / "fixtures" / "adapters" / "teamchess_ref.py"
+TC_REQUIREMENTS = {f"FR-{i}" for i in range(1, 9)} | {"IR-1"} | {f"HR-{i}" for i in range(1, 11)}
+TC_MUTANTS = [
+    ("buffered_journal", "        self.f.flush()\n        os.fsync(self.f.fileno())\n", "",
+     {"crash.position_and_moves", "crash.while_playing"}, {"setup.start_position", "legal.first_round"}),
+    ("corners_exist", "for r in range(1, 21) if not missing(c, r)}", "for r in range(1, 21)}",
+     {"moves.off_the_board", "moves.sliders_and_corner_diagonal"}, {"setup.start_position"}),
+    ("check_enforced", "            self.log({\"from\": frm, \"to\": to})\n",
+     "            b, old = self.pos.b, (self.pos.b[i], self.pos.b[j])\n"
+     "            b[i], b[j] = None, old[0]\n"
+     "            king = next(x for x in NAMES if b[x] == (\"K\", player))\n"
+     "            bad = any(b[x] and b[x][1] % 4 != player % 4 and king in self.pos.reach(x) for x in NAMES)\n"
+     "            b[i], b[j] = old\n"
+     "            if bad:\n"
+     "                raise ApiError(422, \"illegal_move\", \"check\")\n"
+     "            self.log({\"from\": frm, \"to\": to})\n",
+     {"moves.king_may_be_attacked"}, {"legal.first_round", "refuse.against_the_rules"}),
+    ("queen_on_last_row_only", "if kind == \"P\" and self.b[j + AHEAD[player % 4]] is WALL:",
+     "if kind == \"P\" and (j // W in (2, 21) or j % W in (2, 21)):",
+     {"promotion.side_strip"}, {"promotion.far_edge"}),
+    ("lost_turn_to_teammate", "            self.turn = (self.turn + 1) % 8\n",
+     "            self.turn = (self.turn + 1) % 8\n"
+     "            if self.out[self.turn] and not self.out[(self.turn + 4) % 8]:\n"
+     "                self.turn = (self.turn + 4) % 8\n",
+     {"out.one_turn_per_round", "out.next_player_is_the_victim"}, {"legal.opening_40_moves"}),
+    ("pieces_removed_at_once", "heir = None if self.out[mate] else mate", "heir = None",
+     {"out.pieces_go_to_teammate", "out.teammate_plays_the_pieces"}, {"out.player_is_out"}),
+    ("team_stays_on_board", "self.b[i] = None if heir is None else", "self.b[i] = self.b[i] if heir is None else",
+     {"out.team_is_removed"}, {"out.pieces_go_to_teammate"}),
+    ("plays_on_after_the_end", "            if self.pos.winner is not None:\n                raise ApiError(409",
+     "            if False:\n                raise ApiError(409",
+     {"end.nothing_moves_any_more"}, {"end.last_team_wins"}),
+    ("teammates_pieces_movable", "self.pos.b[i][1] != player or", "self.pos.b[i][1] % 4 != player % 4 or",
+     {"refuse.teammates_pieces"}, {"refuse.other_peoples_pieces"}),
+    ("no_lock_on_moves", "        with self.lock:\n            player = ", "        if True:\n            player = ",
+     {"conc.same_move_many_times"}, {"legal.opening_40_moves", "conc.one_seat_many_people"}),
+    ("seat_not_checked", "            if player is None:\n", "            player = self.pos.turn\n            if player is None:\n",
+     {"seat.made_up_secret", "seat.of_another_player", "seat.of_another_game"}, {"setup.seat_taken"}),
+    ("tokens_shown", "\"moves\": len(self.moves),", "\"moves\": len(self.moves), \"tokens\": self.tokens,",
+     {"seat.secrets_stay_secret"}, {"seat.made_up_secret"}),
+    ("seats_lost_in_crash", "self.tokens[rec[\"seat\"] - 1] = rec[\"token\"]", "pass",
+     {"crash.seats", "crash.game_goes_on"}, {"seat.made_up_secret"}),
+]
+
+
+@unittest.skipUnless(TC_HARNESS.is_dir(), "spec not present locally (specs are not versioned unless opted in)")
+class TeamChessHarnessTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="test-tc-harness-"))
+        shutil.copytree(TC_HARNESS, cls.tmp / "harness", ignore=IGNORE)
+        shutil.copytree(LIB, cls.tmp / "harness" / "harness_lib", ignore=IGNORE)
+        shutil.copytree(FIXTURES / "teamchess_ref", cls.tmp / "ref", ignore=IGNORE)
+        cls.env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "HARNESS_PERF_SCALE")}
+        cls.env["HARNESS_ADAPTER"] = str(TC_ADAPTER)
+        cmds = {"ref": ["bash", "harness/run_acceptance.sh", "ref", "out_ref"],
+                "perf": ["bash", "harness/run_perf.sh", "ref", "out_perf"]}
+        for name, old, new, _, _ in TC_MUTANTS:
+            shutil.copytree(cls.tmp / "ref", cls.tmp / name)
+            src = cls.tmp / name / "app.py"
+            text = src.read_text()
+            assert old in text, name
+            src.write_text(text.replace(old, new, 1))
+            cmds[name] = ["bash", "harness/run_acceptance.sh", name, f"out_{name}"]
+        procs = {n: subprocess.Popen(c, cwd=cls.tmp, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                     env=dict(cls.env, HARNESS_PERF_SCALE="0.02") if n == "perf" else cls.env)
+                 for n, c in cmds.items()}
+        cls.results = {}
+        for n, p in procs.items():
+            out, _ = p.communicate(timeout=900)
+            cls.results[n] = (p.returncode, out)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def _acceptance(self, name: str) -> dict:
+        rc, out = self.results[name]
+        self.assertIn(rc, (0, 1), out)
+        return json.loads((self.tmp / f"out_{name}" / "acceptance.json").read_text())
+
+    def test_reference_passes_everything(self):
+        doc = self._acceptance("ref")
+        self.assertGreaterEqual(doc["total"], 45)
+        bad = [(t["id"], t["message"][:300]) for t in doc["tests"] if t["status"] not in ("passed", "skipped")]
+        self.assertEqual(bad, [])
+        self.assertTrue(all(set(t["tags"]) <= VALID_TAGS and t["tags"] for t in doc["tests"]))
+        covered = {r for t in doc["tests"] for r in t["requirements"]}
+        self.assertTrue(TC_REQUIREMENTS <= covered, TC_REQUIREMENTS - covered)
+
+    def test_planted_bugs_are_caught(self):
+        for name, _, _, must_fail, must_pass in TC_MUTANTS:
+            with self.subTest(name):
+                status = {t["id"]: t["status"] for t in self._acceptance(name)["tests"]}
+                self.assertEqual({i for i in must_fail if status.get(i) != "failed"}, set())
+                self.assertEqual({i for i in must_pass if status.get(i) != "passed"}, set())
+
+    def test_perf_small_scale(self):
+        rc, out = self.results["perf"]
+        self.assertEqual(rc, 0, out)
+        doc = json.loads((self.tmp / "out_perf" / "perf.json").read_text())
+        self.assertEqual({m["name"] for m in doc["metrics"]},
+                         {"legal_moves_rps", "move_p99_ms", "view_p99_ms", "peak_rss_mb", "restart_s"})
+        for m in doc["metrics"]:
+            self.assertIsNotNone(m["value"], m)
+            self.assertFalse(m.get("error"), m)
+        self.assertIn("NFR-1", doc["notes"])
+
+
 if __name__ == "__main__":
     unittest.main()

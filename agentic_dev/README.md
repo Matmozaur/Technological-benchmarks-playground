@@ -12,6 +12,8 @@ session in this repository.
 /bench-results 20261226-101500-log-analyzer              # how they compare, and why (free)
 ```
 
+Or all three in one go: `/bench-full log-analyzer python go rust`.
+
 1. **Build.** `/bench-run` starts one `bench-builder` subagent per technology, in
    parallel. Each gets the same brief and works alone in its own workspace. Nobody
    answers its questions, and it cannot see the other builds. It may extend its
@@ -73,7 +75,7 @@ agents, that pair is what matters.
 | Tests and measurements first, judgement second | the evaluator adds what tests miss and must cite evidence |
 | No overall ranking | the right trade-off between quality, cost and speed depends on you |
 
-**Open-interface specs** (`meeting-rooms`) let the builder design the API, so the
+**Open-interface specs** (`log-analyzer`, `meeting-rooms`, `team-chess`) let the builder design the API, so the
 shared tests cannot know it. Each evaluator first writes a small adapter that
 translates the tests' calls into that API; then the helper runs the same tests
 through it. Here a model does influence the measurement: a bad adapter can fail a
@@ -119,6 +121,9 @@ session. Try the tiny spec first:
 * `/bench-qa <run_id> [model=…] [effort=…] [tech …]` prepares and starts the evaluators (at
   most `qa.max_parallel`, by default one at a time so that they don't disturb each other's stress tests), records their scorecards (one repair round if a card is
   invalid), then writes the report.
+* `/bench-full <spec> [<tech>...] [model=…] [effort=…] [qa_model=…] [qa_effort=…] [repeat=N]` runs both, one after the
+  other, and then explains the report. It confirms once. Without technologies it takes those of the newest run;
+  `/bench-full <run_id>` continues an interrupted run.
 * `python3 -m agentic_bench spread <series>` (free) combines repeated runs: median, range, and which
   technologies are not separated from the best.
 * `/bench-results [<run_id> …]` explains and compares results.
@@ -137,6 +142,7 @@ report header shows the alias, the exact IDs and the effort of both roles
 | `smoke-wordfreq` | Tiny word counter: validates the pipeline cheaply |
 | `log-analyzer` | A command-line tool from a short ticket: the builder designs the command line and the output (graded by QA, reached through an adapter) and works out the implied parsing rules; broken lines, aggregation, percentiles, JSON, error handling, 1M-line inputs with bounded memory |
 | `meeting-rooms` | The hard HTTP backend, written like a vague ticket: the builder designs the API (graded by QA) and has to work out implied requirements it is never shown; durable bookings that survive `kill -9`, a slow, rate-limited, flaky upstream directory, safe retries, no double booking |
+| `team-chess` | A game server with exact rules and an open API: chess for eight players in four teams on a 384-square cross-shaped board. Legal moves for every piece, pieces that pass to the teammate when a king is taken, teams removed from the board, seats that only their owner can play, games that survive `kill -9`, 1,000 games at once |
 
 A spec is `SPEC.md` (what builders get) plus `harness/` (the shared tests, QA
 only). Specs are gitignored, so a fresh clone has none: write one with

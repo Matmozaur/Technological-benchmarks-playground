@@ -8,7 +8,7 @@ working inside it.
 | Suite | What it compares | Entry point |
 | ----- | ---------------- | ----------- |
 | [`core_language/`](core_language/) | Raw compute performance of C, C++, Rust, Go, Java, Python and Mojo on identical tasks (hyperfine) | `cd core_language && make build && make bench` |
-| [`agentic_dev/`](agentic_dev/) | How well technologies suit **fully autonomous, one-shot agentic development**: a Claude Code workflow builds the same spec in every technology with isolated subagents, then a separate QA workflow tests every build and reports all metrics side by side plus a weighted QA score (no overall ranking) | `/bench-run <spec> <techs>` then `/bench-qa <run_id>` |
+| [`agentic_dev/`](agentic_dev/) | How well technologies suit **fully autonomous, one-shot agentic development**: a Claude Code workflow builds the same spec in every technology with isolated subagents, then a separate QA workflow tests every build and reports all metrics side by side plus a weighted QA score (no overall ranking) | `/bench-full <spec> <techs>`, or `/bench-run <spec> <techs>` then `/bench-qa <run_id>` |
 | [`website/`](website/) | Not a benchmark: the public site of the agentic_dev runs in `website/published/` (GitHub Pages) | `cd website && make add RUN=<run_id> && make deploy` |
 | `old/` | Legacy REST-API comparison (wrk). Frozen: do not modify or extend | — |
 
@@ -33,7 +33,7 @@ Repo-wide architecture overview (diagrams): [docs/ARCHITECTURE.md](docs/ARCHITEC
    development.
 4. **Config over code.** Sizes, run counts, models, budgets and toggles live in
    each suite's `config.toml` / `.env`. Don't hard-code tunables in runners.
-5. **Spending money needs a request.** `/bench-run` and `/bench-qa` start
+5. **Spending money needs a request.** `/bench-run`, `/bench-qa` and `/bench-full` (both) start
    Claude subagents and cost real money. Never start them, or their subagents,
    unless the user asked for that run. Tests simulate the subagents and cost
    nothing.
@@ -45,7 +45,7 @@ Repo-wide architecture overview (diagrams): [docs/ARCHITECTURE.md](docs/ARCHITEC
 * **Project skills** (`.claude/skills/`):
   * core_language: `core-bench-run`, `core-bench-verify`, `core-bench-add-language`,
     `core-bench-add-task`; repo: `new-benchmark-suite`.
-  * agentic_dev workflow (user-invoked): `/bench-run`, `/bench-qa`; plus
+  * agentic_dev workflow (on request only): `/bench-run`, `/bench-qa`, `/bench-full` (both, then the report); plus
     `/bench-results`, `/bench-new-spec`.
   * agentic_dev toolkits, preloaded into the benchmark subagents (not for
     interactive use): `bench-builder-*` and `bench-qa-*`.
@@ -65,7 +65,7 @@ Repo-wide architecture overview (diagrams): [docs/ARCHITECTURE.md](docs/ARCHITEC
 cd core_language && make build && make loop LANGS="c rust go"
 python3 core_language/bench/verify_checksums.py --build      # all languages agree?
 
-# agentic_dev (from agentic_dev/; the benchmark itself runs in Claude Code: /bench-run, /bench-qa)
+# agentic_dev (from agentic_dev/; the benchmark itself runs in Claude Code: /bench-full, or /bench-run and /bench-qa)
 make test                                   # helper, hooks, spec harnesses, end to end; no model calls
 make shell                                  # Claude Code inside the agentic-bench image
 python3 -m agentic_bench doctor             # python, git, toolchains

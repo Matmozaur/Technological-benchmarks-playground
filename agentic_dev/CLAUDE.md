@@ -1,7 +1,7 @@
 # CLAUDE.md — agentic_dev
 
 Benchmark of technologies for fully autonomous, one-shot agentic development,
-run as a **Claude Code workflow**: `/bench-run` builds, `/bench-qa` grades.
+run as a **Claude Code workflow**: `/bench-run` builds, `/bench-qa` grades, `/bench-full` does both and reports.
 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) is the contract.** If you change a
 contract, update ARCHITECTURE.md, the code and the tests in the same change.
 
@@ -10,6 +10,7 @@ contract, update ARCHITECTURE.md, the code and the tests in the same change.
 | Path | Role |
 | ---- | ---- |
 | `../.claude/skills/bench-run`, `bench-qa` | The two flows. The session orchestrates, subagents build and grade, the helper measures |
+| `../.claude/skills/bench-full` | Chains the two flows and the report; holds no rules of its own |
 | `../.claude/agents/bench-builder.md`, `bench-qa-evaluator.md` | The only two benchmark subagents. Guard role in their frontmatter |
 | `../.claude/skills/bench-builder-*`, `bench-qa-*` | Toolkits preloaded into those agents (`skills:` frontmatter) |
 | `../.claude/hooks/bench_guard.py` | Information barriers (roles `builder`, `qa`) |
@@ -25,7 +26,7 @@ contract, update ARCHITECTURE.md, the code and the tests in the same change.
 
 ## Rules
 
-1. **Never spend money unasked.** `/bench-run` and `/bench-qa` start real
+1. **Never spend money unasked.** `/bench-run`, `/bench-qa` and `/bench-full` start real
    subagents. Run them only when the user asks for that run. Tests, `status`,
    `finalize`, `doctor` and `/bench-results` are free.
 2. **Fairness is the product.** Briefs, toolkits, models and limits are identical
@@ -44,7 +45,7 @@ contract, update ARCHITECTURE.md, the code and the tests in the same change.
    tokens and cost come from the builder's transcript (`usage.py`; the notice's token number is only the final context size),
    and the exact model ID exactly as the subagent's `MODEL_ID:` line reports it (missing = `null`, never guessed).
    Defaults: builder `sonnet`, QA `opus`, effort `medium` (`config.toml`).
-5. **Keep it small.** Two flows, two subagents, three specs, one report. Add a metric
+5. **Keep it small.** Two flows, two subagents, four specs, one report. Add a metric
    only if it tells technologies apart in a way that matters.
 6. **Stdlib only** in `agentic_bench/`, `harness_lib/`, hooks and skill scripts.
 7. **One failure never stops the others.** The helper always writes `build.json`

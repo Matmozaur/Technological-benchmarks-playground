@@ -2,13 +2,12 @@
 name: bench-run
 description: Build half of the agentic_dev benchmark - one spec, several technologies, one isolated one-shot bench-builder subagent per technology in parallel, then record each build. Use when the user asks to benchmark or compare technologies for agentic development on a spec, e.g. "/bench-run log-analyzer python go rust".
 argument-hint: <spec> <tech> [<tech> ...] [model=sonnet] [effort=medium] [repeat=1]
-disable-model-invocation: true
 ---
 
 # /bench-run: build one spec in every technology
 
 Arguments: `$ARGUMENTS` = `<spec> <tech>... [model=<sonnet|opus|haiku|fable>] [effort=<low|medium|high|xhigh|max>] [repeat=<N>]`.
-Specs are the directories in `agentic_dev/specs/` (`smoke-wordfreq`, `log-analyzer`, `meeting-rooms`).
+Specs are the directories in `agentic_dev/specs/` (`smoke-wordfreq`, `log-analyzer`, `meeting-rooms`, `team-chess`).
 Defaults: `build.model` (sonnet) and `build.effort` (medium) in `agentic_dev/config.toml`.
 `repeat=N` builds everything N times, as N runs, to show the spread; it costs N times as much.
 

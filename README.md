@@ -29,6 +29,8 @@ development**, as a Claude Code workflow run from this repository:
    performance, plus a weighted QA score (weights in `agentic_dev/rubric/rubric.toml`), with
    quality plotted against cost and time. There is no overall ranking.
 
+`/bench-full <spec> <technologies>` does both in one go and then explains the report.
+
 See [agentic_dev/README.md](agentic_dev/README.md). An HTML overview and user manual can be
 generated locally as `MANUAL.html` (gitignored).
 
@@ -47,5 +49,5 @@ Legacy REST API framework comparison (wrk-based); kept for reference.
 The repo is set up for [Claude Code](https://code.claude.com): [CLAUDE.md](CLAUDE.md) holds the
 project guidance. Project skills, a fairness-review agent and a results-protection hook live in
 [.claude/](.claude/). The `bench-results` MCP server is registered in [.mcp.json](.mcp.json).
-The agentic_dev workflow (`/bench-run`, `/bench-qa`), its subagents and their toolkits are
+The agentic_dev workflow (`/bench-run`, `/bench-qa`, `/bench-full`), its subagents and their toolkits are
 project skills and agents in [.claude/](.claude/) as well.

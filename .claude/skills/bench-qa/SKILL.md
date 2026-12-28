@@ -2,7 +2,6 @@
 name: bench-qa
 description: QA half of the agentic_dev benchmark on a finished build run - clean rebuild and shared test suite for every build, one bench-qa-evaluator subagent per technology (adversarial tests, stress, code review, 0-10 scorecard), then a comparison report with charts. Use when the user asks to QA, grade or score the builds of a run, e.g. "/bench-qa 20261226-101500-log-analyzer model=opus".
 argument-hint: <run_id> [model=opus] [effort=medium] [tech ...]
-disable-model-invocation: true
 ---
 
 # /bench-qa: grade every build of a run
